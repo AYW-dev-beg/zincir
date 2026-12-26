@@ -142,6 +142,10 @@ Return only valid JSON that matches the schema and nothing else.
         'tr': "'{name}' adında bir araç yok. Kullanılabilir araçlar: {names}",
         'en': "There is no tool named '{name}'. Available tools: {names}",
     },
+    'attached_document': {
+        'tr': '<dosya ad="{name}">\n{text}\n</dosya>',
+        'en': '<file name="{name}">\n{text}\n</file>',
+    },
     'tool_denied': {
         'tr': 'Bu çağrıya izin verilmedi, araç çalıştırılmadı. Aynı çağrıyı yineleme; kullanıcıya durumu söyle.',
         'en': 'This call was not permitted and the tool was not run. Do not repeat the same call; tell the user.',

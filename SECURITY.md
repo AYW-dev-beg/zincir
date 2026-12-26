@@ -200,7 +200,18 @@ girdisi gibi denetleyin (yetki, sınır, kayıt sahibi).
 - Bir araç çalıştıktan sonra tur hata alırsa `r.retryable` False olur; kendi politikanız (callable `on_error`)
   yine de yeniden denerse araç ikinci kez çalışır.
 
+## Tarayıcı arayüzü (`zincir ui`)
+
+Terminal sohbetiyle aynı yetkilerle, tek kullanıcı için çalışır; web'e açılacak bir sunucu değildir.
+
+- Yalnızca `127.0.0.1`'i dinler. Tarayıcıdaki başka bir site de bu adrese istek gönderebileceği için her istekte açılışta
+  üretilen anahtar istenir, `Host` ve `Origin` denetlenir. Terminalde yazan bağlantı bu anahtarı taşır: paylaşmayın.
+- Her araç çağrısı sayfada sorulur. Model kodu çalıştırılmaz. API anahtarları sayfaya gönderilmez.
+- Yüklenen belge güvenilmeyen girdi sayılır. Sayfa model cevabını HTML olarak yorumlamaz ve dışarıya istek göndermez.
+- Ters vekil (nginx, ngrok...) arkasına koymayın: bağlantıyı bilen herkes modelinizi ve araçlarınızı kullanır.
+
 ## İzleme dosyası
 
 `cfg.trace.file` açıkken dosyaya prompt, cevap ve araç verisi yazılmaz; `trace={"content": True}` bunları düz metin
 olarak ekler. Hata mesajları (ilk 200 karakter) her durumda yazılır. Dosya kendiliğinden silinmez ya da bölünmez.
+

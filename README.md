@@ -49,6 +49,17 @@ export ZINCIR_PROVIDER=openai ZINCIR_MODEL=gpt-5-mini     # verilirse new_sessio
 
 Hiçbir şey verilmezse sağlayıcı yerel Ollama'dır; sunucu kapalıysa kendiliğinden başlatılır. Terminalde sohbet için `zincir` yazmanız yeterli.
 
+### Tarayıcıda denemek
+
+```bash
+zincir ui                          # araçlarla: zincir ui --tools araclar.py
+```
+
+Sohbet, dosya ve görsel ekleme, model ve araç seçimi, araç onayı, her adımın süresi ve maliyeti tek sayfada. **Kodu al**,
+sohbeti yineleyen bir `main.py` verir. Ek paket gerekmez ve sayfa dışarıdan hiçbir şey yüklemez: Ollama ile internetsiz
+çalışır. Tek kullanıcı içindir, yalnızca bu bilgisayardan açılır. Belgelerin metni doğrudan mesaja eklenir (dosya başına
+60.000 karakter); daha büyükleri için bilgi bankası kullanın.
+
 ## Temel kullanım
 
 **Oturum** (`new_session`) konuşma geçmişini ve ayarları taşır; oturumlar birbirinden bağımsızdır.
@@ -443,7 +454,7 @@ Bir özellik = bir dosya. Ayar `settings.py`'de, modele giden metin `prompts.py`
 
 | Katman | Dosyalar |
 |---|---|
-| Kullanıcı yüzeyi | `api`, `aio`, `cli`, `evals`, `testing` |
+| Kullanıcı yüzeyi | `api`, `aio`, `cli`, `ui` (+ `ui.html`), `evals`, `testing` |
 | Oturum | `session` |
 | Motor | `engine` |
 | Özellikler | `providers`, `streaming`, `tool_runner` (+ `tools`: hazır araçlar), `memory`, `recording` (+ `session_store`), `ollama_server`, `metrics`, `pricing`, `rag`, `knowledge` (+ `documents`, `embeddings`, `vectorstores`, `bm25_index`), `code_runner` (+ `executors`, `sandbox`, `code_check`, `code_helpers`), `commands`, `console` |

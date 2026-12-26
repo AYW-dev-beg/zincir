@@ -6,6 +6,7 @@ işini keserdi). Uzak adreste hiçbir şey yapmaz. Başlatılan sunucu program b
 from __future__ import annotations
 
 import http.client
+import json
 import os
 import shutil
 import socket
@@ -90,6 +91,21 @@ def _responds(name: str, port: int) -> bool:
         return connection.getresponse().status == 200
     except (OSError, http.client.HTTPException):
         return False
+    finally:
+        connection.close()
+
+
+def installed_models(host: str | None = None) -> list[str]:
+    """Sunucuda yüklü modeller; sunucu kapalıysa ya da yanıt beklenmedikse boş liste (sunucuyu başlatmaz)."""
+    name, port, secure = _address(host)
+    name = "127.0.0.1" if name in ("0.0.0.0", "::") else name
+    connection = (http.client.HTTPSConnection if secure else http.client.HTTPConnection)(name, port, timeout=2)
+    try:
+        connection.request("GET", "/api/tags")
+        models = json.loads(connection.getresponse().read())["models"]
+        return sorted(str(model["name"]) for model in models)
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+        return []
     finally:
         connection.close()
 

@@ -1,4 +1,5 @@
 """zincir (ya da python -m zincir) -> terminalde sohbet;  zincir --tools araclar.py --tools current_time -> araçlarla sohbet;
+zincir ui [--tools ...] [--port N] [--no-browser] -> tarayıcıda yerel deneme arayüzü;
 zincir trace DOSYA [N] -> izleme dosyasındaki son turlar."""
 import argparse
 import sys
@@ -11,11 +12,20 @@ def main() -> None:
         from . import trace_log
 
         sys.exit(trace_log.main(sys.argv[2:]))
-    parser = argparse.ArgumentParser(prog="zincir")
+    ui = sys.argv[1:2] == ["ui"]
+    parser = argparse.ArgumentParser(prog="zincir ui" if ui else "zincir",
+                                     epilog=None if ui else "zincir ui: web page on this computer; zincir trace FILE: recent turns")
     parser.add_argument("--tools", action="append", metavar="NAME|FILE.py",
                         help="built-in tool name or a file with @tool functions; repeatable")
-    args = parser.parse_args()
+    if ui:
+        parser.add_argument("--port", type=int, default=8765, help="default: 8765; a free port is used if it is taken")
+        parser.add_argument("--no-browser", action="store_true", help="only print the link")
+    args = parser.parse_args(sys.argv[2:] if ui else None)
     try:
+        if ui:
+            from .ui import run_ui
+
+            return run_ui(args.tools, port=args.port, open_browser=not args.no_browser)
         chat(tools=args.tools)
     except (TypeError, ValueError) as err:  # yüklenemeyen araç dosyası, eksik anahtar...
         sys.exit(f"zincir: {err}")

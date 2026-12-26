@@ -831,7 +831,7 @@ __all__ = [
     "COMMANDS", "execute_slash_command", "looks_like_command", "run_slash_command",
     # sağlayıcı / üretim tipleri
     "Provider", "ProviderError", "ProviderSettings", "Usage", "available_providers", "get_provider",
-    "provider_needs_key", "GenerationOptions", "OllamaOptions", "ThinkingOptions",
+    "provider_needs_key", "provider_settings", "GenerationOptions", "OllamaOptions", "ThinkingOptions",
     # fiyat
     "Price", "format_price", "resolve_price",
 ]

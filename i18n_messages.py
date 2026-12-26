@@ -218,6 +218,218 @@ MESSAGES: dict[str, dict[str, str]] = {
         'en': 'Not a text file: {path}',
         'tr': 'Metin dosyası değil: {path}',
     },
+    'ui.provider': {
+        'en': "Provider",
+        'tr': "Sağlayıcı",
+    },
+    'ui.model': {
+        'en': "Model name",
+        'tr': "Model adı",
+    },
+    'ui.message': {
+        'en': "Write a message",
+        'tr': "Mesaj yazın",
+    },
+    'ui.get_code': {
+        'en': "Get code",
+        'tr': "Kodu al",
+    },
+    'ui.new_chat': {
+        'en': "New chat",
+        'tr': "Yeni sohbet",
+    },
+    'ui.attach': {
+        'en': "Add file",
+        'tr': "Dosya ekle",
+    },
+    'ui.tools': {
+        'en': "Tools",
+        'tr': "Araçlar",
+    },
+    'ui.send': {
+        'en': "Send",
+        'tr': "Gönder",
+    },
+    'ui.stop': {
+        'en': "Stop",
+        'tr': "Durdur",
+    },
+    'ui.close': {
+        'en': "Close",
+        'tr': "Kapat",
+    },
+    'ui.copy': {
+        'en': "Copy",
+        'tr': "Kopyala",
+    },
+    'ui.copied': {
+        'en': "Copied",
+        'tr': "Kopyalandı",
+    },
+    'ui.download': {
+        'en': "Download main.py",
+        'tr': "main.py indir",
+    },
+    'ui.remove': {
+        'en': "Remove",
+        'tr': "Kaldır",
+    },
+    'ui.empty_title': {
+        'en': "Pick a model and ask something.",
+        'tr': "Modeli seçin ve bir şey sorun.",
+    },
+    'ui.empty_text': {
+        'en': "Each step the model takes and what it costs appears here. When it works, get it as a main.py.",
+        'tr': "Modelin attığı her adım ve maliyeti burada görünür. Beğendiğiniz sohbeti main.py olarak alabilirsiniz.",
+    },
+    'ui.code_note': {
+        'en': "Repeats this chat with the same model and tools. Continue in your own editor.",
+        'tr': "Bu sohbeti aynı model ve araçlarla yineler. Devamını kendi editörünüzde yazın.",
+    },
+    'ui.tools_note': {
+        'en': "You are asked before every tool call.",
+        'tr': "Her araç çağrısından önce size sorulur.",
+    },
+    'ui.ask_tool': {
+        'en': "Run %s?",
+        'tr': "%s çalıştırılsın mı?",
+    },
+    'ui.run': {
+        'en': "Run",
+        'tr': "Çalıştır",
+    },
+    'ui.deny': {
+        'en': "Don't run",
+        'tr': "Çalıştırma",
+    },
+    'ui.always': {
+        'en': "Always run in this chat",
+        'tr': "Bu sohbette hep çalıştır",
+    },
+    'ui.blocked': {
+        'en': "not run",
+        'tr': "çalıştırılmadı",
+    },
+    'ui.failed': {
+        'en': "failed",
+        'tr': "hata verdi",
+    },
+    'ui.show_thinking': {
+        'en': "Thinking",
+        'tr': "Düşünce metni",
+    },
+    'ui.stopped': {
+        'en': "Stopped before the answer was complete.",
+        'tr': "Cevap tamamlanmadan durduruldu.",
+    },
+    'ui.seconds': {
+        'en': "s",
+        'tr': "sn",
+    },
+    'ui.total': {
+        'en': "Chat total",
+        'tr': "Sohbet toplamı",
+    },
+    'ui.total_unknown': {
+        'en': "Some turns have no known price.",
+        'tr': "Bazı turların fiyatı bilinmiyor.",
+    },
+    'ui.unmeasured': {
+        'en': "The provider did not report usage, so the cost is unknown.",
+        'tr': "Sağlayıcı kullanım bildirmedi, maliyet bilinmiyor.",
+    },
+    'ui.unknown_price': {
+        'en': "unknown price",
+        'tr': "fiyat bilinmiyor",
+    },
+    'ui.estimated': {
+        'en': "estimated",
+        'tr': "tahmini",
+    },
+    'ui.missing': {
+        'en': "set %s",
+        'tr': "%s ayarlı değil",
+    },
+    'ui.offline': {
+        'en': "Lost the connection to zincir. Check that it is still running in the terminal.",
+        'tr': "zincir ile bağlantı koptu. Terminalde hâlâ çalıştığını denetleyin.",
+    },
+    'ui.part_answer': {
+        'en': "Answer",
+        'tr': "Cevap",
+    },
+    'ui.part_recovery': {
+        'en': "Second try after an empty answer",
+        'tr': "Boş cevap sonrası deneme",
+    },
+    'ui.part_repair': {
+        'en': "Schema fix",
+        'tr': "Şema düzeltme",
+    },
+    'ui.part_code_fix': {
+        'en': "Code fix",
+        'tr': "Kod düzeltme",
+    },
+    'ui.part_summary': {
+        'en': "Summary",
+        'tr': "Özetleme",
+    },
+    'ui.part_retry': {
+        'en': "Failed tries",
+        'tr': "Başarısız denemeler",
+    },
+    'ui_error.busy': {
+        'en': "The previous message is still being answered.",
+        'tr': "Önceki mesaj hâlâ cevaplanıyor.",
+    },
+    'ui_error.forbidden': {
+        'en': "Open the page with the link printed in the terminal.",
+        'tr': "Sayfayı terminalde yazan bağlantıyla açın.",
+    },
+    'ui_error.too_big': {
+        'en': "Files are too large (limit about {limit} MB).",
+        'tr': "Dosyalar çok büyük (sınır yaklaşık {limit} MB).",
+    },
+    'ui_error.document_cut': {
+        'en': "{name} is long; only the first {limit} characters were sent.",
+        'tr': "{name} uzun; yalnızca ilk {limit} karakteri gönderildi.",
+    },
+    'ui_error.document_failed': {
+        'en': "Could not read {name}: {error}",
+        'tr': "{name} okunamadı: {error}",
+    },
+    'ui_error.not_text': {
+        'en': "{name} is not a supported file (text, PDF, Word or PNG/JPEG/WebP/GIF image).",
+        'tr': "{name} desteklenmiyor (metin, PDF, Word ya da PNG/JPEG/WebP/GIF görsel olmalı).",
+    },
+    'ui_error.no_text': {
+        'en': "No text found in {name}.",
+        'tr': "{name} içinde metin bulunamadı.",
+    },
+    'ui_code.title': {
+        'en': "Created with zincir ui.",
+        'tr': "zincir ui ile oluşturuldu.",
+    },
+    'ui_code.own_tools': {
+        'en': "Import your own functions here: {names}",
+        'tr': "Kendi işlevlerinizi burada import edin: {names}",
+    },
+    'ui_code.files': {
+        'en': "Put the files next to main.py or edit the paths",
+        'tr': "Dosyaları main.py'nin yanına koyun ya da yolları düzeltin",
+    },
+    'ui_code.sample': {
+        'en': "Hello",
+        'tr': "Merhaba",
+    },
+    'ui_cli.ready': {
+        'en': "zincir ui is running: {url}\nOnly this computer can open it. Press Ctrl+C to stop.",
+        'tr': "zincir ui çalışıyor: {url}\nYalnızca bu bilgisayardan açılır. Durdurmak için Ctrl+C.",
+    },
+    'ui_cli.stopped': {
+        'en': "\nStopped.",
+        'tr': "\nDurduruldu.",
+    },
     'cli.turn_cancelled': {
         'en': '\n[Turn cancelled]',
         'tr': '\n[Tur iptal edildi]',
