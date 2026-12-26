@@ -383,8 +383,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         'tr': "Önceki mesaj hâlâ cevaplanıyor.",
     },
     'ui_error.forbidden': {
-        'en': "Open the page with the link printed in the terminal.",
-        'tr': "Sayfayı terminalde yazan bağlantıyla açın.",
+        'en': "This request did not come from the zincir page.",
+        'tr': "Bu istek zincir sayfasından gelmedi.",
     },
     'ui_error.too_big': {
         'en': "Files are too large (limit about {limit} MB).",
@@ -423,12 +423,44 @@ MESSAGES: dict[str, dict[str, str]] = {
         'tr': "Merhaba",
     },
     'ui_cli.ready': {
-        'en': "zincir ui is running: {url}\nOnly this computer can open it. Press Ctrl+C to stop.",
-        'tr': "zincir ui çalışıyor: {url}\nYalnızca bu bilgisayardan açılır. Durdurmak için Ctrl+C.",
+        'en': "zincir ui is running:\n\n  {url}\n\nIf the page asks for a code: {code}\nOnly this device can open it. Press Ctrl+C to stop.",
+        'tr': "zincir ui çalışıyor:\n\n  {url}\n\nSayfa kod isterse: {code}\nYalnızca bu cihazdan açılır. Durdurmak için Ctrl+C.",
     },
     'ui_cli.stopped': {
         'en': "\nStopped.",
         'tr': "\nDurduruldu.",
+    },
+    'ui_error.key': {
+        'en': 'Type the code shown in the terminal, or open the full link printed there. The code changes each time zincir ui starts.',
+        'tr': 'Terminalde yazan kodu girin ya da oradaki bağlantının tamamını açın. Kod, zincir ui her başladığında değişir.',
+    },
+    'ui_error.key_title': {
+        'en': 'Enter the code to open zincir',
+        'tr': "zincir'i açmak için kodu girin",
+    },
+    'ui_error.key_label': {
+        'en': 'Code',
+        'tr': 'Kod',
+    },
+    'ui_error.key_button': {
+        'en': 'Open',
+        'tr': 'Aç',
+    },
+    'ui.other_model': {
+        'en': 'Another model...',
+        'tr': 'Başka model yaz...',
+    },
+    'ui.finding_models': {
+        'en': 'Looking for models...',
+        'tr': 'Modeller aranıyor...',
+    },
+    'ui.no_models': {
+        'en': 'Ollama has no models yet. Download one first, for example: ollama pull gemma3:1b',
+        'tr': "Ollama'da model yok. Önce bir model indirin, örneğin: ollama pull gemma3:1b",
+    },
+    'ollama.no_models': {
+        'en': 'Could not read the model list from Ollama: {error}',
+        'tr': "Ollama'dan model listesi okunamadı: {error}",
     },
     'cli.turn_cancelled': {
         'en': '\n[Turn cancelled]',

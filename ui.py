@@ -17,6 +17,7 @@ import queue
 import secrets
 import tempfile
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,7 +30,7 @@ from .events import Notice, Status, TextDelta, ThinkingDelta, ToolCalled, ToolFi
 from .i18n import resolve_language, t, use_language
 from .i18n_messages import MESSAGES
 from .messages import ImagePart, TextPart
-from .ollama_server import installed_models
+from .ollama_server import installed_models, with_auto_start
 from .prompts import get_prompt
 from .tool_runner import builtin_tools
 
@@ -37,6 +38,7 @@ DEFAULT_PORT = 8765
 MAX_BODY = 40_000_000  # bayt; dosyalar base64 olduğu için yaklaşık 30 MB dosya
 MAX_DOCUMENT_CHARS = 60_000  # belge metni doğrudan mesaja eklenir; daha uzunu için bilgi bankası (RAG)
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
+KEY_LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"  # elle yazılabilsin: karışan harfler (i, l, o, 0, 1) yok
 _END = object()
 
 
@@ -88,10 +90,12 @@ class UiApp:
         }
 
     def models(self, provider: str) -> list[str]:
-        """Model kutusunun önerileri; yalnızca yerel Ollama'da yüklü modeller bilinir."""
+        """Ollama'da yüklü modeller; sunucu kapalıysa sohbetteki gibi başlatılır. Diğer sağlayıcılarda boş (ad yazılır).
+        Ollama'ya ulaşılamazsa nedenini söyleyen ConnectionError."""
         if provider != "ollama":
             return []
-        return installed_models(provider_settings(self.cfg, provider).base_url)
+        settings = provider_settings(self.cfg, provider)
+        return with_auto_start(lambda: installed_models(settings.base_url), settings.base_url, settings.auto_start)
 
     # ── tur ──
     def send(self, data: dict) -> Callable[[float], Any]:
@@ -320,9 +324,19 @@ class _Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"  # Windows'ta aynı kapıyı iki programın açmasına izin verir
 
     def __init__(self, port: int, app: UiApp):
-        self.app, self.token = app, secrets.token_urlsafe(24)
+        self.app, self.token = app, "".join(secrets.choice(KEY_LETTERS) for _ in range(8))
+        self._wrong_key = threading.Lock()
         self.page = Path(__file__).with_name("ui.html").read_text(encoding="utf-8")
         super().__init__(("127.0.0.1", port), _Handler)
+
+    def accepts(self, key: str) -> bool:
+        """Anahtar kısa olduğu için yanlış denemeler tek sırada bekletilir (saniyede en fazla iki deneme)."""
+        if hmac.compare_digest(key.encode(), self.token.encode()):
+            return True
+        if key:
+            with self._wrong_key:
+                time.sleep(0.5)
+        return False
 
     @property
     def url(self) -> str:
@@ -355,9 +369,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(403, {"error": t("ui_error.forbidden")})
             if self.command == "GET" and self.path == "/":
                 return self._page()
-            given = self.headers.get("X-Zincir-Token") or ""
-            if not hmac.compare_digest(given.encode(), self.server.token.encode()):
-                return self._json(403, {"error": t("ui_error.forbidden")})
+            if not self.server.accepts(self.headers.get("X-Zincir-Token") or ""):
+                return self._json(401, {"error": t("ui_error.key"), "title": t("ui_error.key_title"),
+                                        "label": t("ui_error.key_label"), "button": t("ui_error.key_button")})
             route = routes.get(self.path)
             if route is None:
                 return self._json(404, {"error": "404"})
@@ -365,7 +379,7 @@ class _Handler(BaseHTTPRequestHandler):
                 result = route()
             except Busy as err:
                 return self._json(409, {"error": str(err)})
-            except (ValueError, TypeError, ImportError, AttributeError) as err:  # eksik anahtar/paket, bozuk istek
+            except (ValueError, TypeError, ImportError, AttributeError, ConnectionError) as err:  # eksik anahtar/paket, Ollama kapalı
                 return self._json(400, {"error": str(err)})
             if self.path != "/api/send":
                 self._json(200, result or {})
@@ -441,7 +455,7 @@ def run_ui(tools: Iterable[Any] | None = None, port: int = DEFAULT_PORT, open_br
     """Arayüzü açar, Ctrl+C'ye kadar çalışır."""
     server = create_server(tools or (), port)
     with use_language(server.app.language):
-        print(t("ui_cli.ready", url=server.url), flush=True)
+        print(t("ui_cli.ready", url=server.url, code=server.token), flush=True)
         if open_browser:
             threading.Thread(target=webbrowser.open, args=(server.url,), daemon=True).start()
         try:

@@ -94,7 +94,7 @@ class GenerationOptions:
 @dataclass(frozen=True)
 class OllamaOptions:
     """Yalnızca Ollama'ya özgü ayarlar (cfg.ollama); yalnızca Ollama seçiliyken gönderilir."""
-    num_ctx: int = 32768  # bağlam penceresi (token)
+    num_ctx: int = 32768  # bağlam penceresi (token, ZINCIR_NUM_CTX); bellek kullanımı bununla artar, telefonda 4096 deneyin
     mirostat: int = 0
     mirostat_tau: float = 5.0
     mirostat_eta: float = 0.1
@@ -386,6 +386,7 @@ ENV_MODEL = "ZINCIR_MODEL"
 ENV_DATA_DIR = "ZINCIR_DATA_DIR"
 ENV_TRACE_FILE = "ZINCIR_TRACE_FILE"
 ENV_TOOLS_FOLDER = "ZINCIR_TOOLS_FOLDER"
+ENV_NUM_CTX = "ZINCIR_NUM_CTX"
 
 
 def make_config(*, env: bool = True, **changes: Any) -> Config:
@@ -399,10 +400,12 @@ def make_config(*, env: bool = True, **changes: Any) -> Config:
     cfg = Config()
     if env:
         for var, path in ((ENV_PROVIDER, "provider.name"), (ENV_MODEL, "provider.model"), (ENV_DATA_DIR, "paths.data_dir"),
-                          (ENV_TRACE_FILE, "trace.file"), (ENV_TOOLS_FOLDER, "tools.folder")):
+                          (ENV_TRACE_FILE, "trace.file"), (ENV_TOOLS_FOLDER, "tools.folder"), (ENV_NUM_CTX, "ollama.num_ctx")):
             value = os.environ.get(var)
             if value:
-                cfg.set(path, value.strip().lower() if path == "provider.name" else value, source="env")
+                if path == "provider.name":
+                    value = value.strip().lower()
+                cfg.set(path, int(value) if path == "ollama.num_ctx" else value, source="env")
     for name, value in changes.items():
         if name.startswith("_") or not hasattr(cfg, name) or name == "model":
             raise TypeError(t("config.unknown_field", path=name))

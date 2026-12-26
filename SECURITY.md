@@ -205,7 +205,7 @@ girdisi gibi denetleyin (yetki, sınır, kayıt sahibi).
 Terminal sohbetiyle aynı yetkilerle, tek kullanıcı için çalışır; web'e açılacak bir sunucu değildir.
 
 - Yalnızca `127.0.0.1`'i dinler. Tarayıcıdaki başka bir site de bu adrese istek gönderebileceği için her istekte açılışta
-  üretilen anahtar istenir, `Host` ve `Origin` denetlenir. Terminalde yazan bağlantı bu anahtarı taşır: paylaşmayın.
+  üretilen kod istenir (yanlış denemeler bekletilir), `Host` ve `Origin` denetlenir. Terminalde yazan bağlantı bu kodu taşır: paylaşmayın.
 - Her araç çağrısı sayfada sorulur. Model kodu çalıştırılmaz. API anahtarları sayfaya gönderilmez.
 - Yüklenen belge güvenilmeyen girdi sayılır. Sayfa model cevabını HTML olarak yorumlamaz ve dışarıya istek göndermez.
 - Ters vekil (nginx, ngrok...) arkasına koymayın: bağlantıyı bilen herkes modelinizi ve araçlarınızı kullanır.
@@ -214,4 +214,3 @@ Terminal sohbetiyle aynı yetkilerle, tek kullanıcı için çalışır; web'e a
 
 `cfg.trace.file` açıkken dosyaya prompt, cevap ve araç verisi yazılmaz; `trace={"content": True}` bunları düz metin
 olarak ekler. Hata mesajları (ilk 200 karakter) her durumda yazılır. Dosya kendiliğinden silinmez ya da bölünmez.
-

@@ -57,7 +57,8 @@ zincir ui                          # araçlarla: zincir ui --tools araclar.py
 
 Sohbet, dosya ve görsel ekleme, model ve araç seçimi, araç onayı, her adımın süresi ve maliyeti tek sayfada. **Kodu al**,
 sohbeti yineleyen bir `main.py` verir. Ek paket gerekmez ve sayfa dışarıdan hiçbir şey yüklemez: Ollama ile internetsiz
-çalışır. Tek kullanıcı içindir, yalnızca bu bilgisayardan açılır. Belgelerin metni doğrudan mesaja eklenir (dosya başına
+çalışır. Bellek azsa (telefon) bağlam penceresini küçültün: `zincir ui --context 4096`.
+Tek kullanıcı içindir, yalnızca bu cihazdan açılır (telefonda Termux dahil); sayfa kod isterse terminalde yazar. Belgelerin metni doğrudan mesaja eklenir (dosya başına
 60.000 karakter); daha büyükleri için bilgi bankası kullanın.
 
 ## Temel kullanım
@@ -361,7 +362,7 @@ s = new_session("openai", "gpt-5-mini", config=cfg)
 değerin nereden geldiğini gösterir.
 
 Ortam değişkenleri: `ZINCIR_PROVIDER`, `ZINCIR_MODEL`, `ZINCIR_LANG` (`tr`/`en`), `ZINCIR_DATA_DIR`, `ZINCIR_TRACE_FILE`,
-`ZINCIR_TOOLS_FOLDER`, `<SAĞLAYICI>_API_KEY`, `<SAĞLAYICI>_BASE_URL`.
+`ZINCIR_TOOLS_FOLDER`, `ZINCIR_NUM_CTX`, `<SAĞLAYICI>_API_KEY`, `<SAĞLAYICI>_BASE_URL`.
 
 **Modele giden bütün metinler** (sistem prompt'u, özet, RAG çerçevesi...) `zincir/prompts.py`'dedir, tr/en yan yana.
 Uygulamadan değiştirmek: `zincir.prompts.register_prompts("tr", {"summary": "..."})`.

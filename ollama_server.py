@@ -96,7 +96,7 @@ def _responds(name: str, port: int) -> bool:
 
 
 def installed_models(host: str | None = None) -> list[str]:
-    """Sunucuda yüklü modeller; sunucu kapalıysa ya da yanıt beklenmedikse boş liste (sunucuyu başlatmaz)."""
+    """Sunucuda yüklü modeller (sunucuyu başlatmaz). Sunucuya ulaşılamazsa ConnectionError."""
     name, port, secure = _address(host)
     name = "127.0.0.1" if name in ("0.0.0.0", "::") else name
     connection = (http.client.HTTPSConnection if secure else http.client.HTTPConnection)(name, port, timeout=2)
@@ -104,8 +104,8 @@ def installed_models(host: str | None = None) -> list[str]:
         connection.request("GET", "/api/tags")
         models = json.loads(connection.getresponse().read())["models"]
         return sorted(str(model["name"]) for model in models)
-    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
-        return []
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as err:
+        raise ConnectionError(t("ollama.no_models", error=f"{type(err).__name__}: {err}")) from err
     finally:
         connection.close()
 
