@@ -54,6 +54,7 @@ class UiApp:
         self.language = resolve_language(self.cfg.language)
         self.tools = self._tool_list(list(tools))
         self.session: Any = None
+        self._previous: Any = None  # "Yeni sohbet"ten önceki oturum: başka model seçilirse eskisi bellekten boşaltılır
         self.transcript: list[dict] = []  # sayfa yenilenince ekrana geri gelir
         self.turns: list[dict] = []  # "Kodu al" için gönderilen girdiler
         self.used_tools: list[int] = []
@@ -143,6 +144,9 @@ class UiApp:
             if self.session is None:
                 self.session = new_session(provider or None, model or None, config=self.cfg, language=self.language,
                                            approve=self._approve)
+                old, self._previous = self._previous, None
+                if old and (old.provider, old.model) != (self.session.provider, self.session.model):
+                    old.assistant.unload()
             elif (provider, model) != (self.session.provider.lower(), self.session.model):
                 self.session.set_provider(provider or self.session.provider, model or None)
 
@@ -200,6 +204,7 @@ class UiApp:
         if not self._busy.acquire(blocking=False):
             raise Busy(t("ui_error.busy"))
         try:
+            self._previous = self.session or self._previous
             self.session, self.transcript, self.turns, self.used_tools = None, [], [], []
             self._always.clear()
         finally:

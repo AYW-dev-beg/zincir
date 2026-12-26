@@ -344,7 +344,6 @@ class ToolRunner:
                 call = dataclasses.replace(call, arguments=tool.original_names(call.arguments))
             run = ToolRun(call.name, dict(call.arguments))
             ctx.send(ToolCalled(call.name, dict(call.arguments)))
-            started = time.perf_counter()
             attributes = {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": call.name,
                           "gen_ai.tool.call.id": call.id}
             if tracing.capture_content():
@@ -355,7 +354,6 @@ class ToolRunner:
                                                  "gen_ai.tool.call.result": run.output})
                 if run.exception is not None:
                     tracing.mark_error(current, type(run.exception).__name__, str(run.exception))
-            run.duration = time.perf_counter() - started
             limit = max(int(self.cfg.max_output_chars), 1)
             if len(run.output) > limit:
                 run.output = run.output[:limit] + get_prompt("tool_truncated", total=len(run.output))
@@ -383,6 +381,7 @@ class ToolRunner:
         if tool.untrusted_output:  # hata metni de dışarıdan gelmiş olabilir: sonuca bakmadan işaretle
             ctx.untrusted_sources.append(tool.name)
         ctx.status("tool", call.name)  # onaydan sonra: onay beklerken "çalışıyor" denmesin
+        started = time.perf_counter()  # onay bekleme süresi araca yazılmaz
         try:
             run.value = _call(tool.function, arguments)
             run.output = _as_text(run.value)
@@ -392,6 +391,7 @@ class ToolRunner:
             run.output = get_prompt("tool_failed", error=f"{type(err).__name__}: {err}")
             self._emit("warn", t("tool.failed", name=call.name, error=f"{type(err).__name__}: {err}"))
         finally:
+            run.duration = time.perf_counter() - started
             _SETTINGS.reset(settings)
 
     def _approved(self, ctx: CallContext, call: ToolCallPart, run: ToolRun) -> bool:

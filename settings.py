@@ -98,7 +98,7 @@ class OllamaOptions:
     mirostat: int = 0
     mirostat_tau: float = 5.0
     mirostat_eta: float = 0.1
-    keep_alive: str | int = 0  # model bellekte ne kadar kalsın (0 = cevaptan hemen sonra boşalt)
+    keep_alive: str | int = "5m"  # son cevaptan sonra bellekte kalma süresi (0 = hemen boşalt); model değişince beklenmez
     auto_start: bool = True  # yerel sunucu kapalıysa başlat (ollama_server.py); çalışan sunucuya dokunulmaz
 
     def as_dict(self) -> dict[str, Any]:

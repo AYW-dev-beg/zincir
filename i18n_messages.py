@@ -315,8 +315,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         'tr': "hata verdi",
     },
     'ui.show_thinking': {
-        'en': "Thinking",
-        'tr': "Düşünce metni",
+        'en': "Show thoughts",
+        'tr': "Düşünceyi göster",
     },
     'ui.stopped': {
         'en': "Stopped before the answer was complete.",

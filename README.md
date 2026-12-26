@@ -1,5 +1,35 @@
 # zincir
 
+**A small Python library for LLM workflows.** You write the flow in `main.py`; zincir handles sessions, memory,
+providers, retries, tools and cost.
+
+```bash
+pip install "zincir[ollama]"      # or [openai], [anthropic], [gemini], [all]
+```
+
+```python
+from zincir import new_session
+
+def order_status(order_id: int) -> str:
+    """Returns the status of an order."""
+    return "shipped"
+
+s = new_session("ollama", "qwen3:8b", tools=[order_status])
+r = s.send("Where is order 1042?")
+print(r.text if r.ok else r.error)
+print(r.cost, r.cost_parts)       # every model call in the turn, including retries and summaries
+```
+
+- **One API** for Ollama, OpenAI-compatible services, Anthropic and Gemini.
+- **Real cost per turn**, broken down by step.
+- **Tools are plain functions.** Mark risky ones with `@tool(approve=True)` and they never run without approval.
+- **Runs fully offline** with Ollama. The core has no required dependencies.
+- **Try it in the browser:** `zincir ui`. When a chat works, get it as a `main.py`.
+
+Messages are in English or Turkish. The detailed guide below is in Turkish. The API may change before 1.0.
+
+---
+
 İş akışı odaklı LLM kütüphanesi. Siz `main.py`'de akışı yazarsınız; oturum, hafıza, sağlayıcı farkları, yeniden
 deneme, maliyet ve kayıt kütüphanededir.
 

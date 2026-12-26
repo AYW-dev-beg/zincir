@@ -462,15 +462,17 @@ class BaseEngine:
                     or any(m.meta.get("untrusted") for m in self.memory.messages_history))
 
     # ── ask() ve yardımcıları
-    def _sync_loaded_model(self):
-        if (
-            self.cfg.provider.unload_on_switch
-            and self._active_loaded_model
-            and self._active_loaded_model != self.model_name
-        ):
+    def _sync_loaded_model(self, provider: Provider, model: str) -> None:
+        """Bu turun modeli bellektekinden farklıysa önceki boşaltılır (aynı model keep_alive süresince bellekte kalır)."""
+        loaded = (self._active_loaded_provider, self._active_loaded_model)
+        if self.cfg.provider.unload_on_switch and loaded[1] and loaded != (provider, model):
+            self._unload_model(loaded[1], loaded[0])
+        self._active_loaded_model, self._active_loaded_provider = model, provider
+
+    def unload(self) -> None:
+        """Son kullanılan modeli bellekten boşaltır (Ollama); bulutta işlem yok."""
+        if self._active_loaded_model:
             self._unload_model(self._active_loaded_model, self._active_loaded_provider)
-        self._active_loaded_model = self.model_name
-        self._active_loaded_provider = self.provider
 
     def _refresh_system_prompt(self):
         """Her turda: dil ya da cfg.prompts.system değiştiyse sistem prompt'u güncel kalsın."""
@@ -644,7 +646,6 @@ class BaseEngine:
                          güvenilmez sayılır; güvenilmeyen turun mesajları işaretlenir (meta["untrusted"])
         """
         result = TurnResult(provider=self.provider_name, model=self.model_name)
-        self._sync_loaded_model()
         if hasattr(self.memory, "max_token_limit"):
             self.memory.max_token_limit = self._resolve_token_limit()  # ayar/pencere değiştiyse güncel kalsın
 
@@ -659,6 +660,7 @@ class BaseEngine:
         result.provider, result.model = target[1], target[2]
 
         provider, provider_name_eff, model = target
+        self._sync_loaded_model(provider, model)
         spec = None
         if schema is not None:
             try:
