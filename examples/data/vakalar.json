@@ -1,4 +1,0 @@
-{"id": "kargo-ucreti", "input": "300 TL'lik siparişte kargo ücreti ne kadar?", "contains": ["50"]}
-{"id": "ucretsiz-kargo", "input": "Kaç TL üzeri siparişte kargo ücretsiz?", "contains": ["500"]}
-{"id": "iade-suresi", "input": "Ürünü kaç gün içinde iade edebilirim?", "contains": ["14"]}
-{"id": "para-iadesi", "input": "İadem onaylandı, param kaç iş gününde yatar?", "contains": ["5"]}
