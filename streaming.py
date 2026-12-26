@@ -71,12 +71,16 @@ def _consume(stream_response, ctx: CallContext, phase: str, emit: Callable[[str,
             if event.parts and parts is not None:
                 parts.extend(event.parts)
             if event.thinking:
+                if forward and not had_thinking:
+                    ctx.status("thinking")
                 had_thinking = True
                 ctx.send(ThinkingDelta(event.thinking, phase))
                 if forward and ctx.on_thinking is not None:
                     ctx.on_thinking(event.thinking)
                 continue
             if event.content:
+                if forward and not full_response:
+                    ctx.status("answering")
                 ctx.send(TextDelta(event.content, phase))
                 if forward and ctx.on_content is not None:
                     ctx.on_content(event.content)

@@ -51,10 +51,12 @@ from .providers import (
 from .commands import COMMANDS, execute_slash_command, looks_like_command, run_slash_command
 from .memory import ChatMemory
 from .pricing import Price, format_price, resolve_price
-from .metrics import Metrics, MetricsTracker, add_usage, format_cost, unpriced_note
+from .metrics import (
+    Metrics, MetricsTracker, ModelCall, add_attempt, cost_parts, format_cost, total_usage, unpriced_note,
+)
 from .recording import EventingMemory, Recorder, list_sessions
 from .streaming import consume_stream
-from .tools import ToolRun, ToolRunner, history_note, to_tools
+from .tool_runner import ToolRun, ToolRunner, expand_tools, history_note, to_tools
 from .rag import (
     RagThresholds,
     build_prompt,
@@ -68,7 +70,7 @@ from .interfaces import AssistantEngine, Executor, Memory, SearchEngine, resolve
 from .messages import Message, TextPart, ToolCallPart, to_message
 from .structured import enforce as enforce_schema, to_spec
 from .context import CallContext, taint
-from .console import TerminalRenderer, print_reporter, terminal_approver
+from .console import TerminalRenderer, clear_status, print_reporter, show_status, terminal_approver, terminal_tool_approver
 from .console import print_result_issues as _print_result_issues
 from .events import Notice, fan_out
 from .settings import Config, GenerationOptions, OllamaOptions, ThinkingOptions, make_config
@@ -122,9 +124,11 @@ class TurnResult:
     status: int | None = None
     provider: str = ""
     model: str = ""
-    usage: Usage | None = None
-    metrics: Metrics | None = None
-    cost: float | None = None
+    usage: Usage | None = None  # turdaki tüm model çağrılarının toplamı
+    metrics: Metrics | None = None  # model hiç cevap vermediyse (ör. bağlantı hatası) None
+    cost: float | None = None  # turdaki tüm model çağrıları (= metrics.turn_cost); birinin fiyatı bilinmiyorsa None
+    # cost'un dökümü: "answer", "recovery", "repair", "code_fix", "summary", "retry" (önceki başarısız denemeler)
+    cost_parts: dict[str, float | None] = field(default_factory=dict)
     interrupted: bool = False  # akış yarıda kesildi; text o ana kadar alınan kısmı içerir
     warnings: list[str] = field(default_factory=list)
     code_runs: list[CodeRun] = field(default_factory=list)
@@ -133,6 +137,14 @@ class TurnResult:
 
     def __str__(self) -> str:
         return self.text
+
+    def add_failed_attempt(self, earlier: TurnResult) -> None:
+        """Yeniden denemede: önceki başarısız denemenin token ve maliyetini bu sonuca ekler."""
+        if earlier.metrics is None:
+            return
+        self.metrics = add_attempt(self.metrics, earlier.metrics)
+        self.cost = self.metrics.turn_cost
+        self.cost_parts = {**self.cost_parts, "retry": earlier.cost}
 
 
 def _tools_ran(result: TurnResult) -> bool:
@@ -367,17 +379,21 @@ class BaseEngine:
         return list(self.memory.messages_history) + [to_message(prompt)]
 
     def _stream(self, stream_response, ctx: CallContext, phase: str = "answer", messages=None, parts=None):
+        ctx.status("fixing" if phase in ("code_fix", "repair") else "waiting")  # akış tembeldir: istek şimdi gider
         text, usage, cut = consume_stream(stream_response, ctx, phase, messages, emit=self._emit,
                                           mark_interrupted=self.cfg.mark_interrupted, parts=parts)
-        if usage is not None and phase != "code_fix":
-            ctx.usages.append(usage)
-        return text, usage, cut
+        self._add_call(ctx, phase, usage, ctx.provider_name, ctx.model)
+        return text, cut
+
+    def _add_call(self, ctx: CallContext, phase: str, usage, provider_name: str, model: str) -> None:
+        """Her model çağrısı buraya düşer; turun token ve maliyeti bu listeden hesaplanır (_settle)."""
+        ctx.calls.append(ModelCall(phase, usage, resolve_price(self.cfg.provider.prices, provider_name, model)))
 
     def _ask_code_fix(self, ctx: CallContext, messages) -> str:
         """CodeRunner için: modelden düzeltilmiş kod ister ("code_fix" akışı, düşünme kapalı, düşük sıcaklık)."""
         stream = ctx.provider.stream(ctx.model, messages, options=self._ctx_options(ctx, temperature=self.AUX_TEMPERATURE, tools=()),
                                      think=ThinkingOptions(enabled=False))
-        text, _, _ = self._stream(stream, ctx, phase="code_fix", messages=messages)
+        text, _ = self._stream(stream, ctx, phase="code_fix", messages=messages)
         return text
 
     def _recover_empty_after_think(self, ctx: CallContext, safe_messages):
@@ -398,11 +414,25 @@ class BaseEngine:
         except Exception as retry_err:
             if self.is_log_enabled():
                 self._emit("log", t("engine.recovery_failed", error=retry_err))
-            return "", None, False
+            return "", False
 
     def _history_text(self) -> str:
         export = getattr(self.memory, "export_as_text", None)
         return export() if export else "".join(f"{m.role}: {m.text}\n" for m in self.memory.messages_history)
+
+    def _settle(self, ctx: CallContext, result: TurnResult) -> None:
+        """Turun token ve maliyeti: başarısız turda da, özetleme bittikten sonra da bir kez hesaplanır."""
+        if not ctx.calls:
+            return
+        result.usage = total_usage(ctx.calls)
+        result.metrics = self.metrics.record(ctx.calls)
+        result.cost = result.metrics.turn_cost
+        result.cost_parts = cost_parts(ctx.calls)
+        if result.ok:
+            try:
+                self._print_reports(ctx, result.metrics, result.usage, result.text)
+            except Exception as e:
+                self._emit("warn", t("turn.post_failed", error=e))
 
     def _print_reports(self, ctx: CallContext, metrics, usage, full_response):
         if self.cfg.debug:
@@ -452,11 +482,10 @@ class BaseEngine:
         return {"tool_choice": "none"} if ctx.overrides.get("tools") else {}
 
     def _generate(self, ctx: CallContext, safe_messages, think, runner: ToolRunner | None = None):
-        """(metin, usage, kesildi_mi, mesajlar). Araç varsa: model çağırdıkça çalıştırıp sonuçla yeniden sorar
-        (en fazla cfg.tools.max_rounds); usage tüm çağrıların toplamı, metin yalnızca son cevaptır."""
+        """(metin, kesildi_mi, mesajlar). Araç varsa: model çağırdıkça çalıştırıp sonuçla yeniden sorar
+        (en fazla cfg.tools.max_rounds); metin yalnızca son cevaptır."""
         safe_messages = list(safe_messages)
         rounds = max(int(self.cfg.tools.max_rounds), 0) if runner else 0
-        total = None
         for number in range(rounds + 1):
             last = runner is not None and number == rounds
             if last and number:
@@ -468,9 +497,8 @@ class BaseEngine:
                 think=think,
             )
             parts: list = []
-            full_response, usage, interrupted = self._stream(
+            full_response, interrupted = self._stream(
                 stream_response, ctx, phase="answer", messages=safe_messages, parts=parts)
-            total = add_usage(total, usage)
             calls = [p for p in parts if isinstance(p, ToolCallPart)]
             if not calls or last or interrupted or ctx.cancelled():
                 break
@@ -478,22 +506,18 @@ class BaseEngine:
             safe_messages.append(Message("tool", runner.run(ctx, calls)))
             if ctx.cancelled():
                 break
-        usage = total
 
         if not full_response.strip() and not ctx.cancelled():
-            retry_resp, retry_usage, retry_interrupted = self._recover_empty_after_think(ctx, safe_messages)
+            retry_resp, retry_interrupted = self._recover_empty_after_think(ctx, safe_messages)
             if retry_resp.strip():
                 full_response, interrupted = retry_resp, retry_interrupted
-                if retry_usage:
-                    usage = add_usage(usage, retry_usage) if runner else retry_usage
-        return full_response, usage, interrupted, safe_messages
+        return full_response, interrupted, safe_messages
 
-    def _record_turn(self, ctx: CallContext, prompt, full_response, last_chunk, messages_time,
-                     run_code: bool = True) -> Metrics | None:
-        """Turu hafızaya yazar (kayıt açıksa hafıza olayları oturum dosyasına da gider), metrikleri döndürür.
+    def _record_turn(self, ctx: CallContext, prompt, full_response, messages_time, run_code: bool = True) -> None:
+        """Turu hafızaya yazar (kayıt açıksa hafıza olayları oturum dosyasına da gider).
         Boş yanıtta hiçbir şey yazılmaz (yeniden deneme temiz kalsın)."""
         if not full_response:
-            return None
+            return
         question = to_message(prompt)
         self.memory.add(Message("user", list(question.parts), time=messages_time, meta={**question.meta, **taint(ctx)}))
         answer_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")  # cevap: üretimin bittiği an
@@ -503,18 +527,14 @@ class BaseEngine:
         self.memory.add(Message.of("assistant", full_response, time=answer_time, meta=taint(ctx)))
         if run_code and not ctx.cancelled():  # durdurulan ya da yapılandırılmış (JSON) cevapta kod çalıştırılmaz
             self.code.run(ctx, full_response, max_retries=int(self.cfg.code.max_fix_attempts))
-        if last_chunk is not None:  # akış yarıda kesilince kullanım bilgisi gelmez: özetleme sayacını 0'a çekme
-            if hasattr(self.memory, "total_token"):
-                context = ctx.usages[-1] if ctx.usages else last_chunk  # toplam değil, son çağrının bağlamı
-                self.memory.total_token = context.prompt_tokens + context.generation_tokens
-        metrics = self.metrics.record(last_chunk, resolve_price(self.cfg.provider.prices, ctx.provider_name, ctx.model))
-        self._print_reports(ctx, metrics, last_chunk, full_response)
-        return metrics
+        if hasattr(self.memory, "total_token"):
+            # Toplam değil, son çağrının bağlamı. Akış yarıda kesilince kullanım gelmez: sayaç olduğu gibi kalır.
+            usages = [c.usage for c in ctx.calls if c.usage is not None and c.phase != "code_fix"]
+            if usages:
+                self.memory.total_token = usages[-1].prompt_tokens + usages[-1].generation_tokens
 
-    def _enforce_schema(self, ctx: CallContext, safe_messages, text, usage, spec, retries: int, think):
-        """(metin, usage, data, hata): structured.enforce + onarım çağrısı (hata modele bildirilir)."""
-        total = {"usage": usage}
-
+    def _enforce_schema(self, ctx: CallContext, safe_messages, text, spec, retries: int, think):
+        """(metin, data, hata): structured.enforce + onarım çağrısı (hata modele bildirilir)."""
         def repair(last_text, err):
             repair_messages = list(safe_messages) + [
                 Message.of("assistant", last_text),
@@ -522,17 +542,15 @@ class BaseEngine:
             ]
             stream = ctx.provider.stream(ctx.model, repair_messages,
                                          options=self._ctx_options(ctx, **self._no_more_tools(ctx)), think=think)
-            new_text, repair_usage, _ = self._stream(stream, ctx, phase="repair", messages=repair_messages)
-            total["usage"] = add_usage(total["usage"], repair_usage)
+            new_text, _ = self._stream(stream, ctx, phase="repair", messages=repair_messages)
             return new_text
 
-        text, data, err = enforce_schema(
+        return enforce_schema(
             spec, text, retries, repair, cancelled=ctx.cancelled,
             on_retry=lambda e, n: self._emit("info", t("schema.repairing", error=e, attempt=n, retries=retries)),
         )
-        return text, total["usage"], data, err
 
-    def _maybe_summarize(self):
+    def _maybe_summarize(self, ctx: CallContext):
         if not (hasattr(self.memory, "should_summarize") and self.memory.should_summarize()):
             return
         options = build_options(self.cfg, self.provider_name, {"temperature": self.AUX_TEMPERATURE})
@@ -540,10 +558,19 @@ class BaseEngine:
         def complete(messages):
             attributes = {"gen_ai.operation.name": "chat", "gen_ai.provider.name": self.provider_name,
                           "gen_ai.request.model": self.model_name, "zincir.phase": "summary"}
-            with tracing.span(f"chat {self.model_name}", attributes, kind="client"):
-                return self.provider.complete(
-                    self.model_name, messages, options=options, think=ThinkingOptions(enabled=False)
-                )
+            pieces, usage = [], None
+            ctx.status("summarizing")
+            with tracing.span(f"chat {self.model_name}", attributes, kind="client") as current:
+                # Özet metni kullanıcıya gösterilmez: olay gönderilmez, yarım kalan özet de kullanılmaz (hata yükselir).
+                for event in self.provider.stream(self.model_name, messages, options=options,
+                                                  think=ThinkingOptions(enabled=False)):
+                    pieces.append(event.content)
+                    usage = event.usage or usage
+                if usage is not None:
+                    tracing.set_attributes(current, {"gen_ai.usage.input_tokens": usage.prompt_tokens,
+                                                     "gen_ai.usage.output_tokens": usage.generation_tokens})
+            self._add_call(ctx, "summary", usage, self.provider_name, self.model_name)
+            return "".join(pieces)
 
         self.memory.summarize_and_reset(complete, self._summary_prompt())
 
@@ -610,7 +637,7 @@ class BaseEngine:
         cancel         : threading.Event; set edilince akış durur (gelen kısım korunur, error_kind="cancelled" olabilir)
         schema         : dataclass | pydantic modeli | JSON şeması (dict) | tip -> r.data doğrulanmış çıktı
                          (yerel yapılandırılmış çıktı destekleniyorsa kullanılır; şema talimatı mesaja eklenir)
-        tools          : modelin çağırabileceği işlevler (işlev ya da tools.Tool listesi); çalışanlar r.tool_runs'ta
+        tools          : modelin çağırabileceği işlevler (işlev, Tool, hazır araç adı ya da araç dosyası yolu listesi); çalışanlar r.tool_runs'ta
         approve        : callable(çağrı) -> bool; her araç çağrısından önce sorulur (çağrı.name, çağrı.arguments)
         schema_retries : çıktı şemaya uymazsa hatayı modele bildirip kaç kez düzeltme isteneceği
         trusted        : bu turun girdisi güvenilir mi (None -> True). Bağlamda güvenilmeyen içerik varsa tur yine
@@ -665,7 +692,7 @@ class BaseEngine:
             on_thinking=on_thinking,
             on_event=fan_out(renderer, on_event),
             cancel=cancel,
-            trusted=(trusted is not False) and self._context_trusted(),
+            trusted_input=(trusted is not False) and self._context_trusted(),
         )
         result.trusted = ctx.trusted
         result.tool_runs = ctx.tool_runs  # aynı liste: tur yarıda kalsa da dolu
@@ -683,7 +710,7 @@ class BaseEngine:
 
             try:
                 try:
-                    text, usage, interrupted, safe_messages = self._generate(ctx, safe_messages, think, runner)
+                    text, interrupted, safe_messages = self._generate(ctx, safe_messages, think, runner)
                 except ProviderRequestError as e:
                     if "response_format" not in ctx.overrides:
                         raise
@@ -692,13 +719,13 @@ class BaseEngine:
                         ctx, overrides={k: v for k, v in ctx.overrides.items() if k != "response_format"}
                     )
                     _CURRENT_CTX.set(ctx)
-                    text, usage, interrupted, safe_messages = self._generate(ctx, safe_messages, think, runner)
+                    text, interrupted, safe_messages = self._generate(ctx, safe_messages, think, runner)
                 if spec is not None and text.strip() and not ctx.cancelled():
-                    text, usage, result.data, schema_error = self._enforce_schema(
-                        ctx, safe_messages, text, usage, spec, schema_retries, think
+                    text, result.data, schema_error = self._enforce_schema(
+                        ctx, safe_messages, text, spec, schema_retries, think
                     )
                     if schema_error is not None:
-                        result.text, result.usage = text, usage
+                        result.text = text
                         result.ok, result.error_kind, result.error = False, "schema", str(schema_error)
                         result.exception = schema_error
                         return result  # şemaya uymayan cevap hafızaya yazılmaz
@@ -707,7 +734,7 @@ class BaseEngine:
             except Exception as e:
                 return self._fail(result, "unexpected", e)
 
-            result.text, result.usage, result.interrupted = text, usage, interrupted
+            result.text, result.interrupted = text, interrupted
             if not text.strip() and ctx.cancelled():
                 result.error_kind = "cancelled"
                 result.error = t("turn.cancelled")
@@ -721,24 +748,24 @@ class BaseEngine:
 
             # Üretilen cevap, sonraki adımlar (kayıt/rapor) hata verse bile kaybolmasın.
             try:
-                result.metrics = self._record_turn(
-                    ctx, history_prompt if history_prompt is not None else prompt, text, usage, messages_time,
-                    run_code=spec is None,
-                )
-                if result.metrics:
-                    result.cost = result.metrics.turn_cost
+                self._record_turn(ctx, history_prompt if history_prompt is not None else prompt, text, messages_time,
+                                  run_code=spec is None)
             except Exception as e:
                 self._emit("warn", t("turn.post_failed", error=e))
             result.code_runs = list(ctx.code_runs)
 
             # Özetleme ve geçmiş kaydı motorun kalıcı (etkin) modeliyle yapılır.
             try:
-                self._maybe_summarize()
+                self._maybe_summarize(ctx)
                 self._maybe_save()
             except Exception as e:
                 self._emit("warn", t("turn.summary_failed", error=e))
             return result
         finally:
+            result.trusted = ctx.trusted  # araç çıktısı turu güvenilmez yapmış olabilir
+            self._settle(ctx, result)  # her çıkışta: başarısız turun parası da harcandı
+            if renderer is not None:
+                clear_status()  # olay gelmeden biten turda (hata, Ctrl+C) durum satırı ekranda kalmasın
             _CURRENT_CTX.reset(ctx_token)
 
     @staticmethod
@@ -792,7 +819,9 @@ __all__ = [
     # oturum kaydı
     "list_sessions",
     # raporlama
-    "Reporter", "print_reporter", "null_reporter", "terminal_approver",
+    "Reporter", "print_reporter", "null_reporter", "terminal_approver", "terminal_tool_approver", "show_status",
+    # araçlar
+    "expand_tools", "to_tools",
     # ayarlar
     "Config", "make_config",
     # RAG

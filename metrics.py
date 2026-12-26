@@ -3,17 +3,35 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
+from typing import Any, Iterable, Sequence
 
 from .i18n import t
+
+
+@dataclass(frozen=True)
+class ModelCall:
+    """Tur içindeki tek model çağrısı. phase: "answer" | "recovery" | "repair" | "code_fix" | "summary".
+    usage: providers.Usage; sağlayıcı bildirmediyse None. price: pricing.Price; fiyat bilinmiyorsa None."""
+    phase: str
+    usage: Any
+    price: Any
+
+    @property
+    def cost(self) -> float | None:
+        if self.price is None:
+            return None
+        return self.price.cost(self.usage.prompt_tokens, self.usage.generation_tokens) if self.usage is not None else 0.0
 
 
 @dataclass(frozen=True)
 class Metrics:
     """Tek turun ölçümleri ve oturum toplamları. Süreler saniye; maliyetler USD.
 
-    turn_cost / session_cost : fiyatı bilinmeyen modellerde turn_cost None'dır ve session_cost'a eklenmez
-                               (unpriced_turns sayılır).
-    estimated                : token sayıları sağlayıcıdan gelmedi, karakter sayısından tahmin edildi.
+    Tur değerleri turdaki TÜM model çağrılarının toplamıdır: cevap, araç turları, kurtarma, şema onarımı, kod düzeltme,
+    özetleme ve (send_all/batch) önceki başarısız denemeler.
+    turn_cost    : çağrılardan birinin bile fiyatı bilinmiyorsa None (eksik tutar tam sanılmasın).
+    session_cost : fiyatı bilinen çağrıların toplamı; bilinmeyen çağrı içeren turlar unpriced_turns'te sayılır.
+    estimated    : en az bir çağrının token sayısını sağlayıcı bildirmedi (tahmin edildi ya da sayılamadı).
     """
     prompt_tokens: int = 0
     generation_tokens: int = 0
@@ -45,8 +63,9 @@ class MetricsTracker:
         self.total_session_cost = 0.0
         self.unpriced_turns = 0  # fiyatı bilinmeyen (tabloda olmayan) bulut turları
 
-    def record(self, usage, price) -> Metrics:
-        """Turun Metrics'i; oturum toplamlarını günceller. price: pricing.Price | None (bilinmiyor)."""
+    def record(self, calls: Sequence[ModelCall]) -> Metrics:
+        """Turun Metrics'i; oturum toplamlarını günceller. calls: turdaki model çağrıları."""
+        usage = total_usage(calls)
         had_usage = usage is not None
         prompt_tokens = usage.prompt_tokens if had_usage else 0
         generation_tokens = usage.generation_tokens if had_usage else 0
@@ -63,16 +82,13 @@ class MetricsTracker:
 
         ttft_sec = round(load_sec + prompt_sec, 3)
 
-        turn_cost = price.cost(prompt_tokens, generation_tokens) if price is not None else None
+        turn_cost = sum_costs(call.cost for call in calls)
 
         self.total_session_prompt_tokens += prompt_tokens
         self.total_session_generation_tokens += generation_tokens
         if turn_cost is None:
             self.unpriced_turns += 1
-        else:
-            self.total_session_cost += turn_cost
-
-        raw = usage.raw if had_usage and isinstance(usage.raw, dict) else {}
+        self.total_session_cost += sum(call.cost or 0.0 for call in calls)
         return Metrics(
             prompt_tokens=prompt_tokens,
             generation_tokens=generation_tokens,
@@ -88,12 +104,53 @@ class MetricsTracker:
             session_total_tokens=self.total_session_prompt_tokens + self.total_session_generation_tokens,
             session_cost=self.total_session_cost,
             unpriced_turns=self.unpriced_turns,
-            estimated=bool(raw.get("estimated")) or not had_usage,
+            estimated=any(_is_estimated(call.usage) for call in calls),
         )
 
 
+def _is_estimated(usage) -> bool:
+    return usage is None or (isinstance(usage.raw, dict) and bool(usage.raw.get("estimated")))
+
+
+def sum_costs(costs: Iterable[float | None]) -> float | None:
+    """Toplam; biri bile bilinmiyorsa (None) sonuç da bilinmiyordur."""
+    values = list(costs)
+    return None if any(value is None for value in values) else float(sum(values))
+
+
+def total_usage(calls: Iterable[ModelCall]):
+    """Çağrıların toplam Usage'ı; hiçbiri bildirilmediyse None."""
+    total = None
+    for call in calls:
+        total = add_usage(total, call.usage)
+    return total
+
+
+def cost_parts(calls: Iterable[ModelCall]) -> dict[str, float | None]:
+    """Aşama -> maliyet, ör. {"answer": 0.002, "summary": 0.001}."""
+    parts: dict[str, list] = {}
+    for call in calls:
+        parts.setdefault(call.phase, []).append(call.cost)
+    return {phase: sum_costs(costs) for phase, costs in parts.items()}
+
+
+def add_attempt(current: Metrics | None, earlier: Metrics) -> Metrics:
+    """Önceki başarısız denemenin token/süre/maliyetini ekler. Oturum toplamları zaten her denemede güncellenir."""
+    if current is None:
+        return earlier
+    return dataclasses.replace(
+        current,
+        prompt_tokens=current.prompt_tokens + earlier.prompt_tokens,
+        generation_tokens=current.generation_tokens + earlier.generation_tokens,
+        total_tokens=current.total_tokens + earlier.total_tokens,
+        total_sec=round(current.total_sec + earlier.total_sec, 2),
+        turn_cost=sum_costs((current.turn_cost, earlier.turn_cost)),
+        estimated=current.estimated or earlier.estimated,
+    )
+
+
 def add_usage(first, second):
-    """Düzeltme çağrılarının token/süresi tura eklenir (maliyet eksik hesaplanmasın)."""
+    """İki Usage'ın toplamı; biri None ise diğeri."""
     if first is None or second is None:
         return second or first
     return type(first)(
@@ -117,4 +174,5 @@ def unpriced_note(metrics: Metrics) -> str:
     return t("report.unpriced_turns", count=count) if count else ""
 
 
-__all__ = ["Metrics", "MetricsTracker", "add_usage", "format_cost", "unpriced_note"]
+__all__ = ["Metrics", "MetricsTracker", "ModelCall", "add_attempt", "add_usage", "cost_parts", "format_cost", "sum_costs",
+           "total_usage", "unpriced_note"]

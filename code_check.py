@@ -159,4 +159,3 @@ def check_code(code: str, allowed_imports: Iterable[str],
 
 
 __all__ = ["check_code", "CheckReport", "Violation", "CAPABILITIES"]
-

@@ -233,4 +233,3 @@ __all__ = [
     "get_definition", "outline", "read_file", "search", "find_usages", "CodeIndex",
     "tanim_getir", "fonk_getir", "ana_hat", "dosya_getir", "ara", "kullanim_yerleri",
 ]
-

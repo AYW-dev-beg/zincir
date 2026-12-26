@@ -217,15 +217,19 @@ def astream(session: ChatSession, prompt: Any, *, executor: Executor | None = No
 
 async def _asend_with_policy(session, prompt, on_error, retry_delay, sleep: AsyncSleep, executor, send_kwargs):
     attempt = 1
+    failed: TurnResult | None = None
     while True:
         result = await asend(session, prompt, executor=executor, **send_kwargs)
         result.attempts = attempt
+        if failed is not None:
+            result.add_failed_attempt(failed)  # r.cost tüm denemeleri kapsar
         if result.ok:
             return result, "continue"
         action = _decide(on_error, result, attempt)
         if action != "retry" or attempt >= MAX_ATTEMPTS:
             return result, ("stop" if action == "stop" else "continue")
         await sleep(_retry_delay(result, attempt, retry_delay))
+        failed = result
         attempt += 1
 
 
@@ -320,4 +324,3 @@ async def abatch(
 
 
 __all__ = ["asend", "astream", "AsyncTurnStream", "asend_all", "abatch"]
-

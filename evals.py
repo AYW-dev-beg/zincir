@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence, Union
 
+from .i18n import t
 from .api import ChatSession, TurnResult, send
 from .prompts import get_prompt
 
@@ -122,7 +123,7 @@ class EvalReport:
         return "\n".join(lines)
 
     def to_markdown(self) -> str:
-        rows = ["| id | geçti | kontroller | maliyet | süre |", "|---|---|---|---|---|"]
+        rows = [t("evals.table_header"), "|---|---|---|---|---|"]
         for item in self.results:
             checks = ", ".join(f"{'✓' if o.passed else '✗'} {o.name}" for o in item.outcomes) or "-"
             rows.append(f"| {item.case.id or '-'} | {'✓' if item.passed else '✗'} | {checks} | "
@@ -227,7 +228,7 @@ def judge(session_factory: Callable[[], ChatSession], rubric: str, threshold: in
         prompt = get_prompt("judge", lang, rubric=rubric, question=case.input, reference=reference, answer=r.text)
         verdict = send(session, prompt, schema=_Verdict, use_rag=False)
         if not verdict.ok:
-            return CheckOutcome(check.__name__, False, 0.0, f"judge hatası: {verdict.error_kind}")
+            return CheckOutcome(check.__name__, False, 0.0, t("evals.judge_failed", error=verdict.error_kind))
         score = max(1, min(5, int(verdict.data.score)))
         return CheckOutcome(check.__name__, score >= threshold, (score - 1) / 4, f"{score}/5: {verdict.data.reason}")
     return _named("judge", check)
@@ -238,7 +239,7 @@ def _run_check(check: Check, case: Case, r: TurnResult) -> CheckOutcome:
     try:
         value = check(case, r)
     except Exception as err:  # kontrol hatası vakayı düşürür, değerlendirmeyi değil
-        return CheckOutcome(name, False, 0.0, f"kontrol hatası: {err!r}")
+        return CheckOutcome(name, False, 0.0, t("evals.check_failed", error=repr(err)))
     if isinstance(value, CheckOutcome):
         return value
     if isinstance(value, bool):

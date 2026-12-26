@@ -123,6 +123,7 @@ class CodeRunner:
                 "zincir.code.capabilities": list(run.capabilities),
                 "zincir.trusted": ctx.trusted,
             }) as code_span:
+                ctx.status("running_code")
                 sonuc = self._execute(full_response, executor)
                 tracing.set_attributes(code_span, {"zincir.code.success": bool(sonuc.success),
                                                    "zincir.code.duration": sonuc.duration})
@@ -276,4 +277,3 @@ class CodeRunner:
 
 
 __all__ = ["CodeRunner", "CodeRun", "CODE_POLICIES"]
-

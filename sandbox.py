@@ -1,4 +1,3 @@
-
 # Yaprak modül: proje içinden yalnızca çekirdek (i18n) import edilir; ayarlar çağıran (engine) tarafından verilir.
 
 import ast
@@ -123,9 +122,9 @@ def baslat():
             yol = argumanlar[0]
             if isinstance(yol, int):
                 return
-            mod = argumanlar[1] if len(argumanlar) > 1 else None
+            acma_modu = argumanlar[1] if len(argumanlar) > 1 else None  # "mod" adı dıştaki çalışma modudur: gölgeleme
             bayrak = argumanlar[2] if len(argumanlar) > 2 else None
-            yazma = isinstance(mod, str) and any(c in mod for c in "wax+")
+            yazma = isinstance(acma_modu, str) and any(c in acma_modu for c in "wax+")
             if isinstance(bayrak, int):
                 yazma = yazma or bool(bayrak & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC))
             if not yol_guvenli_mi(yol, yazma_modu=yazma):

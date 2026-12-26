@@ -1,4 +1,3 @@
-
 import json
 import math
 import re
@@ -232,4 +231,3 @@ class WeightedBM25Index:
     @classmethod
     def load_json(cls, path: str | Path) -> "WeightedBM25Index":
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
-

@@ -87,7 +87,8 @@ def new_session(
                        nesne). Verilmezse dosya tabanlı RAG (data/load_files_to_rag.txt varsa).
     memory           : kendi hafızanız (interfaces.Memory'ye uyan nesne ya da onu kuran sınıf); None -> ChatMemory.
                        Bir hafıza nesnesi tek oturum içindir.
-    tools            : modelin çağırabileceği Python işlevleri (bkz. tools.py); send(tools=[...]) ile tur bazında da
+    tools            : modelin çağırabileceği araçlar: hazır araç adı (tools.py), araç dosyası (@tool ile işaretli
+                       işlevleri alınır) ve/veya işlev, ör. ["current_time", "araclar.py", hava]. send(tools=[...]) ile tur bazında da
                        verilebilir. Onaysız çalışırlar; güvenilmeyen turda ise yalnızca approve verildiyse.
     approve          : callable(çağrı) -> bool; her araç çağrısından önce sorulur (çağrı.name, çağrı.arguments).
     title            : oturum başlığı (kayıt klasörü adında da kullanılır); verilmezse ilk sorudan türetilir.
@@ -157,7 +158,7 @@ def send(
     prompt        : str | Message | parça listesi, ör. [TextPart("Bu ne?"), ImagePart.from_path("a.png")]
     on_content    : cevap parçaları geldikçe çağrılır (canlı arayüz için); r.text yine tam metni içerir.
     on_thinking   : düşünme parçaları geldikçe çağrılır (sağlayıcı veriyorsa).
-    on_event      : tüm tur olayları (zincir.events): TextDelta, ThinkingDelta, StreamEnd, Notice, CodeProposed,
+    on_event      : tüm tur olayları (zincir.events): Status, TextDelta, ThinkingDelta, StreamEnd, Notice, CodeProposed,
                     CodeResult ve en son TurnDone. Olay akışını yineleyici olarak almak için send_stream.
     cancel        : threading.Event; başka bir thread set edince akış durur (gelen kısım korunur).
     stream_output : True -> cevabı terminale de bas (yalnızca açıkça istenirse; varsayılan sessiz).
@@ -304,15 +305,19 @@ def _retry_delay(result: TurnResult, attempt: int, base: float) -> float:
 
 def _send_with_policy(session, prompt, on_error, retry_delay, sleep, send_kwargs) -> tuple[TurnResult, str]:
     attempt = 1
+    failed: TurnResult | None = None
     while True:
         result = send(session, prompt, **send_kwargs)
         result.attempts = attempt
+        if failed is not None:
+            result.add_failed_attempt(failed)  # r.cost tüm denemeleri kapsar
         if result.ok:
             return result, "continue"
         action = _decide(on_error, result, attempt)
         if action != "retry" or attempt >= MAX_ATTEMPTS:
             return result, ("stop" if action == "stop" else "continue")
         sleep(_retry_delay(result, attempt, retry_delay))
+        failed = result
         attempt += 1
 
 
@@ -457,9 +462,13 @@ def _config_failure(err: BaseException) -> TurnResult:
 
 
 # ── Terminal kısayolları (input/print burada, kütüphane fonksiyonlarında değil) ──
-def chat() -> str | None:
-    """Terminalde sürekli sohbet (cli.run_chat_loop)."""
-    return run_chat_loop(stream_output=True)
+def chat(tools: Any = None, approve: Callable[[Any], bool] | None = None) -> str | None:
+    """Terminalde sürekli sohbet (cli.run_chat_loop).
+
+        chat(tools=["current_time", "araclar.py", hava])
+
+    approve: verilmezse her araç çağrısı terminalde sorulur. Sormadan çalışsın: approve=lambda cagri: True."""
+    return run_chat_loop(stream_output=True, tools=tools, approve=approve)
 
 
 def prompt() -> str | None:
@@ -472,4 +481,3 @@ __all__ = [
     "chat", "prompt",
     "TurnResult", "Metrics", "ChatSession",
 ]
-

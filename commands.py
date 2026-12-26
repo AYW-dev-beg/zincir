@@ -224,4 +224,3 @@ def execute_slash_command(session: ChatSession, stripped: str) -> bool:
     if feedback:
         print(f"\n[{feedback}]" if stripped.lower() == "/clear" else f"[{feedback}]")
     return True
-

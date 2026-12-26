@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "zincir"
+dynamic = ["version"]
+description = "Workflow-first LLM library: sessions, memory and multi-provider chat in a few lines."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []  # çekirdek bağımlılıksız; sağlayıcılar ekstra gruplarla gelir
+
+[project.optional-dependencies]
+ollama = ["ollama>=0.4"]
+openai = ["openai>=1.40"]
+anthropic = ["anthropic>=0.40"]
+gemini = ["google-genai>=1.0"]
+rag = ["numpy>=1.24", "ollama>=0.4"]
+schema = ["jsonschema>=4"]  # sözlük olarak verilen JSON şemalarında tam doğrulama (yoksa temel denetim)
+docs = ["pypdf>=4", "python-docx>=1.1"]  # PDF ve Word yükleyicileri
+otel = ["opentelemetry-api>=1.25"]  # izleme kancaları (uygulama kendi SDK/exporter'ını kurar)
+all = ["zincir[ollama,openai,anthropic,gemini,rag,schema,docs,otel]"]
+dev = ["pytest>=8", "opentelemetry-sdk>=1.25"]
+
+[project.scripts]
+zincir = "zincir.__main__:main"
+
+[tool.hatch.version]
+path = "zincir/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["zincir"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

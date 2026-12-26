@@ -28,7 +28,7 @@ from . import events
 from .structured import SchemaValidationError
 from .knowledge import KnowledgeBase
 from . import tracing
-from .tools import Tool, ToolRun
+from .tool_runner import Tool, ToolRun, tool, tool_settings
 from .messages import ImagePart, Message, TextPart, ThinkingPart, ToolCallPart, ToolResultPart
 
 __version__ = "0.1.0.dev0"
@@ -38,6 +38,5 @@ __all__ = [
     "asend", "astream", "asend_all", "abatch", "send_all_iter", "chat", "prompt",
     "TurnResult", "Metrics", "ChatSession", "__version__",
     "SchemaValidationError", "KnowledgeBase", "Message", "TextPart", "ImagePart", "ToolCallPart", "ToolResultPart", "ThinkingPart",
-    "Tool", "ToolRun",
+    "tool", "tool_settings", "Tool", "ToolRun",
 ]
-

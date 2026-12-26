@@ -20,6 +20,25 @@ from dataclasses import dataclass
 from typing import Any, Callable, Literal, Union
 
 Phase = Literal["answer", "recovery", "code_fix", "repair"]
+State = Literal["retrieving", "waiting", "thinking", "answering", "tool", "running_code", "fixing", "summarizing"]
+
+
+@dataclass(frozen=True)
+class Status:
+    """Şu an ne yapılıyor (kullanıcıya göstermek için). Yeni bir Status gelene ya da tur bitene kadar geçerlidir.
+
+    state : sabit kod; kararı buna göre verin.
+        "retrieving"   belgeler aranıyor (RAG)
+        "waiting"      istek modele gitti, ilk parça bekleniyor (kuyruk, model yükleme, girdiyi işleme ayırt edilemez)
+        "thinking"     model düşünüyor             "answering"    cevap yazılıyor
+        "tool"         araç çalışıyor (detail: adı)  "running_code" model kodu çalışıyor
+        "fixing"       modelden düzeltme isteniyor (kod ya da şema)
+        "summarizing"  uzun konuşma özetleniyor (cevaptan sonra)
+    text  : gösterilecek hazır metin, oturumun dilinde.
+    """
+    state: State
+    text: str = ""
+    detail: str = ""
 
 
 @dataclass(frozen=True)
@@ -76,7 +95,7 @@ class ToolCalled:
 
 @dataclass(frozen=True)
 class ToolFinished:
-    """Araç çağrısı bitti ya da engellendi. run: tools.ToolRun (ok, output, blocked_by, value...)."""
+    """Araç çağrısı bitti ya da engellendi. run: tool_runner.ToolRun (ok, output, blocked_by, value...)."""
     run: Any
 
 
@@ -86,7 +105,8 @@ class TurnDone:
     result: Any
 
 
-Event = Union[TextDelta, ThinkingDelta, StreamEnd, Notice, CodeProposed, CodeResult, ToolCalled, ToolFinished, TurnDone]
+Event = Union[Status, TextDelta, ThinkingDelta, StreamEnd, Notice, CodeProposed, CodeResult, ToolCalled, ToolFinished,
+              TurnDone]
 EventHandler = Callable[[Event], None]
 
 
@@ -106,6 +126,6 @@ def fan_out(*handlers: EventHandler | None) -> EventHandler | None:
 
 
 __all__ = [
-    "Phase", "Event", "EventHandler", "TextDelta", "ThinkingDelta", "StreamEnd", "Notice",
+    "Phase", "State", "Event", "EventHandler", "Status", "TextDelta", "ThinkingDelta", "StreamEnd", "Notice",
     "CodeProposed", "CodeResult", "ToolCalled", "ToolFinished", "TurnDone", "fan_out",
 ]

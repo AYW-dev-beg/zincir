@@ -280,16 +280,6 @@ class Provider(ABC):
     ) -> Iterator[StreamEvent]:
         ...
 
-    def complete(
-        self,
-        model: str,
-        messages: List[Dict[str, Any]],
-        options: Optional[GenerationOptions] = None,
-        think: Optional[Union[bool, ThinkingOptions]] = None,
-    ) -> str:
-        """Akışsız kullanım (özetleme gibi): akışı tüketip yalnızca cevap metnini döndürür."""
-        return "".join(ev.content for ev in self.stream(model, messages, options=options, think=think))
-
     def unload(self, model: str) -> None:
         """Yerel sağlayıcılarda modeli bellekten kaldırır; bulutta yapılacak bir şey yok."""
         return None
@@ -461,18 +451,6 @@ class OllamaProvider(Provider):
             if wrapped is None:
                 raise
             raise wrapped from exc
-
-    def complete(self, model, messages, options=None, think=None) -> str:
-        """Özetleme gibi akışsız çağrılar Ollama'ya tek istek olarak gider."""
-        try:
-            kwargs = self._chat_kwargs(model, messages, options, think)
-            response = ollama_server.with_auto_start(lambda: self._client().chat(**kwargs), self.host, self.auto_start)
-        except Exception as exc:
-            wrapped = _wrap_ollama_error(exc)
-            if wrapped is None:
-                raise
-            raise wrapped from exc
-        return response.get("message", {}).get("content", "") or ""
 
     def unload(self, model: str) -> None:
         self._client().chat(model=model, messages=[], keep_alive=0)

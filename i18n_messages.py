@@ -118,6 +118,110 @@ MESSAGES: dict[str, dict[str, str]] = {
         'en': '\n\nProgram stopped by the user.',
         'tr': '\n\nProgram kullanıcı tarafından sonlandırıldı.',
     },
+    'evals.check_failed': {
+        'en': 'check error: {error}',
+        'tr': 'kontrol hatası: {error}',
+    },
+    'evals.judge_failed': {
+        'en': 'judge error: {error}',
+        'tr': 'judge hatası: {error}',
+    },
+    'evals.table_header': {
+        'en': '| id | passed | checks | cost | time |',
+        'tr': '| id | geçti | kontroller | maliyet | süre |',
+    },
+    'status.answering': {
+        'en': 'Writing the answer...',
+        'tr': 'Cevap yazılıyor...',
+    },
+    'status.fixing': {
+        'en': 'Asking for a fix...',
+        'tr': 'Düzeltme isteniyor...',
+    },
+    'status.retrieving': {
+        'en': 'Searching documents...',
+        'tr': 'Belgeler aranıyor...',
+    },
+    'status.running_code': {
+        'en': 'Running code...',
+        'tr': 'Kod çalışıyor...',
+    },
+    'status.summarizing': {
+        'en': 'Summarizing the conversation...',
+        'tr': 'Konuşma özetleniyor...',
+    },
+    'status.thinking': {
+        'en': 'Thinking...',
+        'tr': 'Düşünüyor...',
+    },
+    'status.tool': {
+        'en': 'Running tool: {detail}',
+        'tr': 'Araç çalışıyor: {detail}',
+    },
+    'status.waiting': {
+        'en': 'Waiting for the model...',
+        'tr': 'Model bekleniyor...',
+    },
+    'console.tool_header': {
+        'en': '\n--- Tool call: {name} ---\n{arguments}',
+        'tr': '\n--- Araç çağrısı: {name} ---\n{arguments}',
+    },
+    'console.tool_prompt': {
+        'en': 'Run it? (y = yes, n = no, a = always for this tool): ',
+        'tr': 'Çalıştırılsın mı? (e = evet, h = hayır, t = bu araç için hep): ',
+    },
+    'cli.tools_loaded': {
+        'en': 'Tools: {names}\n',
+        'tr': 'Araçlar: {names}\n',
+    },
+    'tool.bad_decorator': {
+        'en': 'Use @tool or @tool(name=..., description=...)',
+        'tr': '@tool ya da @tool(name=..., description=...) biçiminde kullanın',
+    },
+    'tool.file_missing': {
+        'en': 'Tool file not found: {path}',
+        'tr': 'Araç dosyası bulunamadı: {path}',
+    },
+    'tool.file_not_python': {
+        'en': 'Not a Python (.py) tool file: {path}',
+        'tr': 'Python (.py) araç dosyası değil: {path}',
+    },
+    'tool.file_failed': {
+        'en': 'Could not load tool file {path}: {error}',
+        'tr': 'Araç dosyası yüklenemedi {path}: {error}',
+    },
+    'tool.file_empty': {
+        'en': 'No tools in {path}; mark the functions with @tool (from zincir import tool)',
+        'tr': '{path} içinde araç yok; işlevleri @tool ile işaretleyin (from zincir import tool)',
+    },
+    'tool.unknown_name': {
+        'en': "No built-in tool named '{name}' (available: {available}). For a tool file give its .py path",
+        'tr': "'{name}' adında hazır araç yok (olanlar: {available}). Araç dosyası için .py yolunu verin",
+    },
+    'tool.needs_approval': {
+        'en': "Tool '{name}' was not run: it is marked approve=True; pass an approve=... function",
+        'tr': "'{name}' aracı çalıştırılmadı: approve=True ile işaretli; bir approve=... işlevi verin",
+    },
+    'tool.no_folder': {
+        'en': 'No folder is shared with file tools; set tools={{"folder": "..."}} in make_config or ZINCIR_TOOLS_FOLDER',
+        'tr': 'Dosya araçlarına klasör verilmedi; make_config içinde tools={{"folder": "..."}} ya da ZINCIR_TOOLS_FOLDER ayarlayın',
+    },
+    'tool.outside_folder': {
+        'en': 'Not allowed: {path} (hidden or outside the shared folder)',
+        'tr': 'İzin yok: {path} (gizli ya da paylaşılan klasörün dışında)',
+    },
+    'tool.file_too_big': {
+        'en': 'File is too large: {path}',
+        'tr': 'Dosya çok büyük: {path}',
+    },
+    'tool.not_text': {
+        'en': 'Not a text file: {path}',
+        'tr': 'Metin dosyası değil: {path}',
+    },
+    'cli.turn_cancelled': {
+        'en': '\n[Turn cancelled]',
+        'tr': '\n[Tur iptal edildi]',
+    },
     'cmd.bad_option': {
         'en': "Invalid option: '{choice}'. Expected: {expected}",
         'tr': "Geçersiz seçenek: '{choice}'. Beklenen: {expected}",
@@ -839,8 +943,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         'tr': 'Model düşünme sürecini tamamladı ancak nihai cevap metni üretmedi.',
     },
     'tool.not_callable': {
-        'en': 'Tools must be functions or Tool objects, got: {value}',
-        'tr': 'Araçlar işlev ya da Tool nesnesi olmalı, gelen: {value}',
+        'en': 'Tools must be functions, Tool objects or tool file paths, got: {value}',
+        'tr': 'Araçlar işlev, Tool nesnesi ya da araç dosyası yolu olmalı, gelen: {value}',
     },
     'tool.bad_name': {
         'en': "Invalid tool name '{name}' (letters, digits, _ and -, at most 64); pass Tool(function, name=...)",

@@ -10,7 +10,7 @@ Bir ayar eklemek ya da varsayılanını değiştirmek için yalnızca bu dosya. 
     cfg.memory    geçmiş uzunluğu, özetleme eşiği             -> memory.py
     cfg.rag       RAG eşikleri ve dosya tabanlı RAG           -> rag.py, knowledge.py
     cfg.code      model kodunu çalıştırma                     -> sandbox.py, executors.py, code_check.py
-    cfg.tools     araç çağırma sınırları                      -> tools.py
+    cfg.tools     araç çağırma sınırları, dosya klasörü        -> tool_runner.py, tools.py
     cfg.prompts   oturuma özel prompt'lar (None -> prompts.py)
     cfg.paths     veri klasörü ve oturum kayıtları            -> session_store.py
 
@@ -55,7 +55,7 @@ class ResponseFormat:
 
 @dataclass(frozen=True)
 class ToolSpec:
-    """Modele tanıtılan bir araç (tools.py işlevlerden üretir; adaptörler kendi biçimine çevirir)."""
+    """Modele tanıtılan bir araç (tool_runner.py işlevlerden üretir; adaptörler kendi biçimine çevirir)."""
     name: str
     description: str
     parameters: Mapping[str, Any]  # JSON şeması (object)
@@ -235,6 +235,7 @@ class CodeConfig:
 
 @dataclass
 class ToolsConfig:
+    folder: str | None = None  # read_file/list_files yalnızca bu klasörü görür (ZINCIR_TOOLS_FOLDER); None -> çalışmazlar
     max_rounds: int = 8  # bir turda en fazla kaç kez araç çağrısı -> sonuç -> model döngüsü; sonra araçsız cevap istenir
     max_output_chars: int = 20000  # modele giden tek araç çıktısının üst sınırı (karakter)
     history_chars: int = 2000  # geçmişe yazılan notta araç başına çıktı sınırı
@@ -384,6 +385,7 @@ ENV_PROVIDER = "ZINCIR_PROVIDER"
 ENV_MODEL = "ZINCIR_MODEL"
 ENV_DATA_DIR = "ZINCIR_DATA_DIR"
 ENV_TRACE_FILE = "ZINCIR_TRACE_FILE"
+ENV_TOOLS_FOLDER = "ZINCIR_TOOLS_FOLDER"
 
 
 def make_config(*, env: bool = True, **changes: Any) -> Config:
@@ -397,7 +399,7 @@ def make_config(*, env: bool = True, **changes: Any) -> Config:
     cfg = Config()
     if env:
         for var, path in ((ENV_PROVIDER, "provider.name"), (ENV_MODEL, "provider.model"), (ENV_DATA_DIR, "paths.data_dir"),
-                          (ENV_TRACE_FILE, "trace.file")):
+                          (ENV_TRACE_FILE, "trace.file"), (ENV_TOOLS_FOLDER, "tools.folder")):
             value = os.environ.get(var)
             if value:
                 cfg.set(path, value.strip().lower() if path == "provider.name" else value, source="env")

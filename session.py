@@ -4,6 +4,7 @@ Katmanlar: api / aio / cli -> session -> engine.
 """
 from __future__ import annotations
 
+import os
 import threading
 import uuid
 import weakref
@@ -29,11 +30,13 @@ from .engine import (
     Metrics,
     null_reporter,
     print_reporter,
+    show_status,
     retrieve_and_format_context,
     run_slash_command,
     TurnResult,
     terminal_approver,
 )
+from .context import make_status
 from .events import Notice, TurnDone
 
 
@@ -41,11 +44,18 @@ class LazySearchEngine:
     """RAG motorunu ilk aramada kurar. Belge dosyası yoksa ya da gömü sunucusuna ulaşılamıyorsa
     uygulamayı düşürmez: bir kez uyarır ve RAG'sız (boş sonuçla) devam eder."""
 
-    def __init__(self, factory: Callable[[Reporter], SearchEngine], reporter: Reporter = print_reporter):
+    def __init__(self, factory: Callable[[Reporter], SearchEngine], reporter: Reporter = print_reporter,
+                 available: Callable[[], bool] = lambda: True):
         self._factory = factory
+        self._available = available
         self._report = reporter
         self._engine: SearchEngine | None = None
         self._failed = False
+
+    @property
+    def active(self) -> bool:
+        """Arama gerçekten yapılacak mı (belge listesi yoksa "belgeler aranıyor" denmesin)."""
+        return self._engine is not None or (not self._failed and self._available())
 
     def hybrid_search(self, query: str, top_k: int) -> list[dict]:
         if self._engine is None and not self._failed:
@@ -183,7 +193,8 @@ class ChatSession:
         think : True/False ya da "low" | "medium" | "high" (açık + derinlik).
         resume: kayıtlı oturumun kimliği (ya da benzersiz başı); geçmişi yüklenir ve kayıt aynı klasöre sürer
                 (record verilmediyse kayıt açılır).
-        Geçersiz sağlayıcı/eksik anahtar burada ValueError verir (oturum yarım kurulmaz)."""
+        Geçersiz sağlayıcı/eksik anahtar/yüklenemeyen araç dosyası burada ValueError verir (oturum yarım kurulmaz)."""
+        tools = _engine.expand_tools(tools)
         reporter = reporter or print_reporter
         cfg = _session_config(config, provider=provider, model=model, api_key=api_key, base_url=base_url,
                               system_prompt=system_prompt, language=language, think=think, stream=stream,
@@ -194,7 +205,8 @@ class ChatSession:
         if knowledge is not None:
             engine = _as_search_engine(knowledge)
         else:  # dosya tabanlı RAG (cfg.rag.doc_file); dosya yoksa sessizce kapalı
-            engine = LazySearchEngine(lambda report: _engine.create_search_engine(cfg, report), reporter=reporter)
+            engine = LazySearchEngine(lambda report: _engine.create_search_engine(cfg, report), reporter=reporter,
+                                      available=lambda: os.path.exists(cfg.paths.resolve(cfg.rag.doc_file) or ""))
         assistant = _engine.BaseEngine(
             cfg,
             reporter=reporter,
@@ -219,6 +231,13 @@ class ChatSession:
         cfg = make_config(mark_interrupted=True)
         system_prompt = None if cfg.prompts.system is not None else get_prompt("system_cli", lang=resolve_language(cfg.language))
         return cls.create(reporter=reporter, config=cfg, system_prompt=system_prompt)
+
+    def set_tools(self, tools: Any, approve: Callable[[Any], bool] | None = None) -> list[str]:
+        """Terminal sohbeti: oturumun araçlarını kurar, adlarını döndürür. approve yoksa her çağrı terminalde sorulur."""
+        tools = _engine.expand_tools(tools)
+        names = list(_engine.to_tools(tools))  # hatalı araç sohbet başlamadan görülsün
+        self.tools, self.approve = tools, approve or _engine.terminal_tool_approver()
+        return names
 
     def set_model(self, model_name: str) -> None:
         if model_name != self.cfg.model:
@@ -306,6 +325,8 @@ class ChatSession:
         self._turn_events = ask_kwargs.get("on_event")
         try:
             if use_rag and user_msg.text.strip():
+                if getattr(self.engine, "active", True):
+                    self._show_retrieving(self.resolve_stream_output(stream_output))
                 rag_text, used_context = self._rag_prompt(user_msg.text)
                 final_prompt = user_msg.replace_text(rag_text)
                 if used_context and not self.cfg.rag.trusted:
@@ -329,6 +350,13 @@ class ChatSession:
         )
         result.warnings[:0] = [w for w in rag_warnings if w not in result.warnings]
         return result
+
+    def _show_retrieving(self, stream: bool) -> None:
+        status = make_status("retrieving")
+        if stream:  # motorun terminal çıktısı arama bittikten sonra başlar
+            show_status(status.text)
+        if self._turn_events is not None:
+            self._turn_events(status)
 
     def _rag_prompt(self, user_input: str) -> tuple[str, bool]:
         """(prompt, bağlam_eklendi_mi); arama başarısızsa uyarı verip ham soruyu döndürür."""

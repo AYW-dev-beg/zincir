@@ -4,7 +4,7 @@ Katmanlar: cli -> session -> engine.
 """
 from __future__ import annotations
 
-from typing import Callable
+from typing import Any, Callable
 
 from .i18n import t
 from .session import ChatSession, looks_like_command
@@ -126,8 +126,14 @@ def run_chat_loop(
     stream_output: bool | None = None,
     print_model_prefix: bool = True,
     once: bool = False,
+    tools: Any = None,
+    approve: Callable[[Any], bool] | None = None,
 ) -> str | None:
     session = _get_default_session(model_name=model_name)
+    if tools is not None:
+        names = session.set_tools(tools, approve)
+        if names and single_prompt is None:
+            print(t("cli.tools_loaded", names=", ".join(names)))
     turn_kwargs = dict(
         use_rag=use_rag,
         stream_output=stream_output,
@@ -160,7 +166,7 @@ def run_chat_loop(
                     session, user_input, already_expanded=True, **turn_kwargs
                 )
             except KeyboardInterrupt:
-                print("\n[Tur iptal edildi]")
+                print(t("cli.turn_cancelled"))
                 if once:
                     return None
                 continue
@@ -174,9 +180,8 @@ def run_chat_loop(
             print(t("cli.stopped"))
             break
         except Exception as e:
-            print(f"\n[Hata] {e}")
+            print(f"\n{t('console.error')}{e}")
             if once:
                 return None
 
     return last_response
-
