@@ -147,14 +147,11 @@ class ThinkingOptions:
 
 # ══ Config bölümleri ══════════════════════════════════════════════════════════════════════════════════════════
 
-DEFAULT_OLLAMA_MODEL = "gemma5:4b"
-
-
 @dataclass
 class ProviderConfig:
     name: str = "ollama"  # etkin sağlayıcı (ZINCIR_PROVIDER)
     model: str = ""  # etkin model (ZINCIR_MODEL); "" -> models[name]
-    models: dict = field(default_factory=lambda: {"ollama": DEFAULT_OLLAMA_MODEL})  # sağlayıcı -> varsayılan model
+    models: dict = field(default_factory=dict)  # sağlayıcı -> varsayılan model; ollama için yoksa yüklü olan seçilir
     api_keys: dict = field(default_factory=dict, repr=False)  # sağlayıcı -> anahtar; yoksa <SAĞLAYICI>_API_KEY
     base_urls: dict = field(default_factory=dict)  # sağlayıcı -> adres; yoksa <SAĞLAYICI>_BASE_URL
     options: dict = field(default_factory=dict)  # sağlayıcı -> o sağlayıcıya özel üretim ayarları (cfg.gen'in üstüne)

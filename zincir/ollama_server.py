@@ -1,4 +1,4 @@
-"""Yerel Ollama sunucusunu gerekince başlatır (cfg.ollama.auto_start). providers ve embeddings kullanır.
+"""Yerel Ollama sunucusunu gerekince başlatır (cfg.ollama.auto_start), yüklü modelleri bulur. providers ve embeddings kullanır.
 
 Yalnızca bağlantı kurulamayınca devreye girer; çalışan sunucuya dokunmaz, yeniden başlatmaz (başka bir programın süren
 işini keserdi). Uzak adreste hiçbir şey yapmaz. Başlatılan sunucu program bitince de açık kalır.
@@ -95,19 +95,55 @@ def _responds(name: str, port: int) -> bool:
         connection.close()
 
 
-def installed_models(host: str | None = None) -> list[str]:
-    """Sunucuda yüklü modeller (sunucuyu başlatmaz). Sunucuya ulaşılamazsa ConnectionError."""
+def _request(host: str | None, path: str, body: dict | None = None) -> Any:
     name, port, secure = _address(host)
     name = "127.0.0.1" if name in ("0.0.0.0", "::") else name
     connection = (http.client.HTTPSConnection if secure else http.client.HTTPConnection)(name, port, timeout=2)
     try:
-        connection.request("GET", "/api/tags")
-        models = json.loads(connection.getresponse().read())["models"]
-        return sorted(str(model["name"]) for model in models)
-    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as err:
-        raise ConnectionError(t("ollama.no_models", error=f"{type(err).__name__}: {err}")) from err
+        connection.request("GET" if body is None else "POST", path, None if body is None else json.dumps(body))
+        return json.loads(connection.getresponse().read())
     finally:
         connection.close()
+
+
+def _chat_models(host: str | None) -> list[dict]:
+    """Yüklü sohbet modelleri (gömme modelleri hariç), en son indirilen önce; bulutta çalışanlar en sonda."""
+    try:
+        models = [m for m in _request(host, "/api/tags")["models"] if not _is_embedder(m)]
+        models.sort(key=lambda m: str(m["name"]))
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as err:
+        raise ConnectionError(t("ollama.no_models", error=f"{type(err).__name__}: {err}")) from err
+    models.sort(key=lambda m: str(m.get("modified_at") or ""), reverse=True)
+    return sorted(models, key=_is_remote)
+
+
+def _is_embedder(model: dict) -> bool:
+    family = str((model.get("details") or {}).get("family") or "")
+    return "embed" in str(model["name"]).lower() or family.endswith("bert")
+
+
+def _is_remote(model: dict) -> bool:
+    """Ollama'nın bulutunda çalışan model: listede görünür ama mesajlar cihazdan çıkar."""
+    return bool(model.get("remote_model") or model.get("remote_host")) or str(model["name"]).endswith("cloud")
+
+
+def installed_models(host: str | None = None) -> list[str]:
+    """Sunucudaki sohbet modelleri (sunucuyu başlatmaz). Sunucuya ulaşılamazsa ConnectionError."""
+    return [str(model["name"]) for model in _chat_models(host)]
+
+
+def pick_model(host: str | None = None) -> str:
+    """Model verilmediğinde kullanılacak model: cihazda çalışan, en son indirilen sohbet modeli; yoksa "".
+    Bulut modeli kendiliğinden seçilmez. Sunucuya ulaşılamazsa ConnectionError."""
+    return next((str(m["name"]) for m in _chat_models(host) if not _is_remote(m) and _can_chat(host, m["name"])), "")
+
+
+def _can_chat(host: str | None, name: str) -> bool:
+    try:
+        capabilities = _request(host, "/api/show", {"model": name}).get("capabilities")
+    except (OSError, http.client.HTTPException, ValueError, AttributeError):
+        capabilities = None
+    return not capabilities or "completion" in capabilities  # eski sürümler bildirmez: kullanılabilir say
 
 
 def _start(name: str, port: int) -> subprocess.Popen | None:

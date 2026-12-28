@@ -284,8 +284,12 @@ class Provider(ABC):
         """Yerel sağlayıcılarda modeli bellekten kaldırır; bulutta yapılacak bir şey yok."""
         return None
 
+    def default_model(self) -> str:
+        """Model adı hiçbir yerde verilmediğinde kullanılacak model; "" -> yok, kullanıcı vermeli."""
+        return ""
 
-def _wrap_ollama_error(exc: Exception) -> Optional[ProviderError]:
+
+def _wrap_ollama_error(exc: Exception, model: str = "", host: Optional[str] = None) -> Optional[ProviderError]:
     if isinstance(exc, ProviderError):
         return exc
     if ollama_server.is_connection_error(exc):
@@ -295,10 +299,22 @@ def _wrap_ollama_error(exc: Exception) -> Optional[ProviderError]:
         return ProviderTimeout(t("provider.timeout_detail", tag="[ollama]", error=exc))
     if type(exc).__name__ == "ResponseError":
         status = getattr(exc, "status_code", None)
+        if status == 404:
+            return ProviderRequestError(_missing_model(model, host), status=status)
         if isinstance(status, int) and status > 0:
-            return _http_error("[ollama]", status, str(getattr(exc, "error", None) or exc), "")
+            return _http_error("[ollama]", status, str(getattr(exc, "error", None) or exc), model)
         return ProviderError(f"[ollama] {exc}")
     return None
+
+
+def _missing_model(model: str, host: Optional[str]) -> str:
+    try:
+        installed = ollama_server.installed_models(host)
+    except ConnectionError:
+        installed = []
+    if not installed:
+        return t("ollama.model_missing", model=model)
+    return t("ollama.model_missing_others", model=model, installed=", ".join(installed))
 
 
 def _ollama():
@@ -447,13 +463,23 @@ class OllamaProvider(Provider):
                     usage=self._usage_from_chunk(chunk) if chunk.get("done") else None,
                 )
         except Exception as exc:
-            wrapped = _wrap_ollama_error(exc)
+            wrapped = _wrap_ollama_error(exc, model, self.host)
             if wrapped is None:
                 raise
             raise wrapped from exc
 
     def unload(self, model: str) -> None:
         self._client().chat(model=model, messages=[], keep_alive=0)
+
+    def default_model(self) -> str:
+        """Cihazda yüklü model (ollama_server.pick_model). Model yoksa ya da Ollama'ya ulaşılamazsa ValueError."""
+        try:
+            model = ollama_server.with_auto_start(lambda: ollama_server.pick_model(self.host), self.host, self.auto_start)
+        except ConnectionError as err:
+            raise ValueError(t("ollama.no_default", error=err)) from err
+        if not model:
+            raise ValueError(t("ollama.none_installed"))
+        return model
 
 
 # ── OpenAI uyumlu adaptör ─────────────────────────────────────────────────────
@@ -1178,6 +1204,14 @@ def provider_settings(cfg: Config, name: str) -> ProviderSettings:
     base_url = cfg.provider.base_urls.get(name) or os.environ.get(f"{name.upper()}_BASE_URL")
     return ProviderSettings(api_key=api_key or None, base_url=base_url or None,
                             auto_start=name == "ollama" and cfg.ollama.auto_start)
+
+
+def default_model(cfg: Config, name: str) -> str:
+    """Sağlayıcının varsayılan modeli: cfg.provider.models, yoksa (yalnızca ollama) cihazda yüklü olan; yoksa ""."""
+    model = cfg.provider.models.get(name) or ""
+    if not model and name == "ollama":
+        model = get_provider(name, provider_settings(cfg, name)).default_model()
+    return model
 
 
 def build_options(cfg: Config, provider_name: str, overrides: Optional[Dict[str, Any]] = None) -> GenerationOptions:

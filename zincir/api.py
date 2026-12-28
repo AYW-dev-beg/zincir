@@ -69,7 +69,8 @@ def new_session(
         s = new_session(config=make_config(rag={"k": 5}, code={"timeout": 3}))
 
     provider / model : verilmezse config (ortam değişkenleri) > varsayılan (ollama). provider verilip model
-                       verilmezse cfg.provider.models'teki varsayılan model; o da yoksa ValueError.
+                       verilmezse cfg.provider.models'teki varsayılan model; o da yoksa ollama'da cihazda yüklü, en son
+                       indirilen model (s.model), diğerlerinde ValueError.
     api_key / base_url: yalnızca bu oturumun sağlayıcısı için. Verilmezse <SAĞLAYICI>_API_KEY / _BASE_URL.
     system_prompt    : varsayılan sistem prompt'u yerine (cfg.prompts.system).
     config           : zincir.settings.Config (make_config(...) ile); oturum kendi kopyasını kullanır. Buradaki

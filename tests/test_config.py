@@ -64,7 +64,7 @@ def test_data_dir_from_environment(fake, monkeypatch, tmp_path):
 def test_make_config_sections():
     cfg = make_config(env=False, provider={"name": "OpenAI", "models": {"openai": "gpt-x"}}, rag={"k": 9})
     assert (cfg.provider.name, cfg.model, cfg.rag.k) == ("openai", "gpt-x", 9)
-    assert cfg.provider.models["ollama"]  # sözlük alanları varsayılanla birleşir
+    assert set(make_config(env=False, provider={"prices": {"x": {}}}).provider.prices) > {"x", "ollama"}  # sözlükler birleşir
 
 
 def test_missing_model_is_clear_error(fake):
