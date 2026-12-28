@@ -60,6 +60,7 @@ def new_session(
     memory: Any = None,
     tools: Any = None,
     approve: Callable[[Any], bool] | None = None,
+    status: bool = False,
     title: str | None = None,
 ) -> ChatSession:
     """Yeni bağımsız oturum.
@@ -92,13 +93,15 @@ def new_session(
                        işlevleri alınır) ve/veya işlev, ör. ["current_time", "araclar.py", hava]. send(tools=[...]) ile tur bazında da
                        verilebilir. Onaysız çalışırlar; güvenilmeyen turda ise yalnızca approve verildiyse.
     approve          : callable(çağrı) -> bool; her araç çağrısından önce sorulur (çağrı.name, çağrı.arguments).
+    status           : True -> send sürerken terminalde ne yapıldığı görünür ("[Model bekleniyor...]") ve iş bitince silinir.
+                       Dosyaya yönlendirilen çıktıya yazılmaz; send_stream, on_event ve on_content kullanılırken gösterilmez.
     title            : oturum başlığı (kayıt klasörü adında da kullanılır); verilmezse ilk sorudan türetilir.
     """
     return ChatSession.create(
         provider=provider, model=model, api_key=api_key, base_url=base_url, system_prompt=system_prompt,
         config=config, language=language, think=think, stream=stream, record=record, trusted_input=trusted_input,
         reporter=reporter or null_reporter, interactive=False, code_policy=code_policy, executor=executor,
-        knowledge=knowledge, memory=memory, tools=tools, approve=approve, title=title,
+        knowledge=knowledge, memory=memory, tools=tools, approve=approve, status=status, title=title,
     )
 
 
@@ -123,6 +126,7 @@ def open_session(
     memory: Any = None,
     tools: Any = None,
     approve: Callable[[Any], bool] | None = None,
+    status: bool = False,
 ) -> ChatSession:
     """Kayıtlı oturumu kaldığı yerden açar (kimlik ya da kimliğin benzersiz başı). Kayıt aynı klasöre sürer.
     Bulunamazsa FileNotFoundError, birden çok eşleşirse ValueError. Argümanlar new_session ile aynı."""
@@ -130,7 +134,7 @@ def open_session(
         provider=provider, model=model, api_key=api_key, base_url=base_url, system_prompt=system_prompt,
         config=config, language=language, think=think, stream=stream, record=record, trusted_input=trusted_input,
         reporter=reporter or null_reporter, interactive=False, code_policy=code_policy, executor=executor,
-        knowledge=knowledge, memory=memory, tools=tools, approve=approve, resume=session_id,
+        knowledge=knowledge, memory=memory, tools=tools, approve=approve, status=status, resume=session_id,
     )
 
 

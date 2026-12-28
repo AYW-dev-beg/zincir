@@ -34,6 +34,8 @@ from .engine import (
     retrieve_and_format_context,
     run_slash_command,
     TurnResult,
+    clear_status,
+    show_only_status,
     terminal_approver,
 )
 from .context import make_status
@@ -106,6 +108,7 @@ class ChatSession:
     interactive: bool = True  # False: komutlar eksik argümanda input() açmaz (kütüphane oturumu)
     tools: Any = None  # oturumun varsayılan araçları; send(tools=...) o tur için bunun yerine geçer ([] -> araçsız)
     approve: Callable[[Any], bool] | None = field(default=None, repr=False)
+    status: bool = False  # tur sürerken terminalde geçici durum yazısı
     trace_id: str = field(default_factory=lambda: uuid.uuid4().hex[:8], init=False)  # izleme dosyasındaki oturum kimliği
     _lock: Any = field(default_factory=threading.RLock, init=False, repr=False, compare=False)
     _turn_warnings: list[str] | None = field(default=None, init=False, repr=False, compare=False)
@@ -184,6 +187,7 @@ class ChatSession:
         memory: Any = None,
         tools: Any = None,
         approve: Callable[[Any], bool] | None = None,
+        status: bool = False,
     ) -> ChatSession:
         """Yeni, bağımsız oturum. Ayarlar: config'in kopyası (None -> make_config(): varsayılanlar + ortam
         değişkenleri), üstüne bu argümanlar (yalnızca bu oturumda; kaynakları /config'te "session" görünür).
@@ -223,7 +227,7 @@ class ChatSession:
             memory=memory,
         )
         session = cls(engine=engine, assistant=assistant, cfg=cfg, reporter=reporter, interactive=interactive,
-                      tools=tools, approve=approve)
+                      tools=tools, approve=approve, status=status)
         if isinstance(engine, LazySearchEngine):
             engine._report = session._report  # RAG motoru uyarıları da turun sonucuna girsin
         return session
@@ -456,7 +460,15 @@ def process_turn(
     Slash komutu (yalnızca allow_commands=True iken) kind="command" sonucu verir; text = geri bildirim.
     Aynı oturum aynı anda iki thread'den kullanılırsa RuntimeError (bir oturum = bir thread).
     """
-    result = _process_turn(session, text, use_rag, stream_output, on_content, allow_commands, on_event, wait, ask_kwargs)
+    # olayları kendisi alan (send_stream, on_content...) çıktıyı da kendisi basar: araya durum yazısı girmesin
+    own_output = stream_output or on_event is not None or on_content is not None or ask_kwargs.get("on_thinking") is not None
+    show = session.status and not own_output
+    try:
+        result = _process_turn(session, text, use_rag, stream_output, on_content, allow_commands,
+                               show_only_status if show else on_event, wait, ask_kwargs)
+    finally:
+        if show:
+            clear_status()
     if on_event is not None:
         on_event(TurnDone(result))
     return result

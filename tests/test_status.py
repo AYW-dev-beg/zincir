@@ -108,3 +108,49 @@ def test_status_line_cleared_on_error_and_before_reports(make_session, monkeypat
 def test_redirected_output_has_no_status(make_session, capsys):
     send(make_session("tamam"), "x", stream_output=True)
     assert capsys.readouterr().out == "tamam\n"
+
+
+# ── new_session(status=True): cevap basılmadan yalnızca durum yazısı ──
+def test_status_option_shows_and_erases(make_session, monkeypatch):
+    out = Tty()
+    monkeypatch.setattr("sys.stdout", out)
+    asked = []
+
+    def approve(call):
+        asked.append(screen(out.getvalue()))  # onay sorusu durum yazısına yapışmasın
+        return True
+
+    s = make_session(Reply(tool_calls=[("bul", {"no": 1})]), "gizli cevap", ProviderTimeout("t"), tools=[bul], approve=approve,
+                     status=True)
+    assert send(s, "x").ok and not send(s, "y").ok
+    raw = out.getvalue()
+    assert "[Model bekleniyor" in raw and "[Araç çalışıyor" in raw
+    assert "gizli cevap" not in raw and screen(raw) == "" and asked == [""]
+
+
+def test_status_option_is_off_by_default_and_with_own_output(make_session, monkeypatch):
+    out = Tty()
+    monkeypatch.setattr("sys.stdout", out)
+    send(make_session("a"), "x")
+    s = make_session("a", "b", "c", status=True)
+    send(s, "x", on_event=lambda event: None)
+    send(s, "x", on_content=lambda text: None)
+    list(s.send_stream("x"))
+    assert out.getvalue() == ""
+
+
+def test_status_option_not_written_to_redirected_output(make_session, capsys):
+    send(make_session("a", status=True), "x")
+    assert capsys.readouterr().out == ""
+
+
+def test_history_survives_provider_switch(make_session):
+    from zincir.testing import FakeProvider, use_fake_provider
+
+    s = make_session("merhaba Deniz")
+    send(s, "Adım Deniz.", use_rag=False)
+    with use_fake_provider(FakeProvider(["Deniz"]), name="anthropic") as other:
+        s.set_provider("anthropic", "m2")
+        r = send(s, "Adım neydi?", use_rag=False)
+    assert (r.provider, r.model, r.text) == ("anthropic", "m2", "Deniz")
+    assert [m.text for m in other.calls[0].messages][-3:] == ["Adım Deniz.", "merhaba Deniz", "Adım neydi?"]

@@ -28,5 +28,6 @@ Anahtarınız `.env` dosyasındaysa önce terminale yükleyin: `set -a; source .
 | `14_storyboard.py` | fikir → senaryo → sahneler → HTML taslak → onay → üretime hazır görsel/video prompt'ları |
 | `15_documents_to_csv.py` | bir klasör faturadan CSV; toplamı tutmayan satır işaretlenir |
 | `16_compare_models.py` | 12 soru farklı modellerde: doğruluk, maliyet, süre |
+| `17_switch_provider.py` | aynı konuşma farklı sağlayıcılarda sürer; `status=True` ile durum yazısı |
 
 `04` ve `10` gömme modeli için `ZINCIR_EMBEDDER` okur: `ollama` (varsayılan), `openai`, `gemini`.
