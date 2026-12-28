@@ -77,6 +77,10 @@ export OPENAI_API_KEY=sk-...
 export ZINCIR_PROVIDER=openai ZINCIR_MODEL=gpt-5-mini     # verilirse new_session() argümansız çalışır
 ```
 
+`zincir` ve `zincir ui` komutları çalıştığınız klasördeki `.env` dosyasından `*_API_KEY`, `ZINCIR_PROVIDER`, `ZINCIR_MODEL`,
+`ZINCIR_LANG` ve `ZINCIR_NUM_CTX` değerlerini okur; ayarlı olanı değiştirmez. Kendi `main.py`'nizde `.env` okunmaz, önce
+terminale yükleyin: `set -a; source .env; set +a`.
+
 Hiçbir şey verilmezse sağlayıcı yerel Ollama'dır; sunucu kapalıysa kendiliğinden başlatılır, model olarak cihazda yüklü
 olanlardan en son indirileni seçilir (`s.model`). Yeni model indirince seçim değişir: kalıcı işlerde modeli yazın. Terminalde sohbet için `zincir` yazmanız yeterli.
 

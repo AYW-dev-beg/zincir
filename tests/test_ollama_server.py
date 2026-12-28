@@ -177,3 +177,26 @@ def test_401_shows_server_reason(monkeypatch):
     server.shutdown()
     assert r.error_kind == "auth" and "User not found." in r.error and "1a2b" in r.error and url in r.error
     assert key not in r.error
+
+
+def test_gemini_404_shows_server_reason_and_address():
+    pytest.importorskip("google.genai")
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(404)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"error": {"code": 404, "message": "not available to new users", "status": "NOT_FOUND"}}')
+
+        def log_message(self, *args): ...
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    r = new_session("gemini", "g-1", api_key="gizli", base_url=url).send("a", use_rag=False)
+    server.shutdown()
+    assert r.status == 404 and "g-1" in r.error and "not available to new users" in r.error and url in r.error
+    assert "gizli" not in r.error

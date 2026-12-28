@@ -223,7 +223,7 @@ def _http_error(tag: str, status: int, detail: str, model: str, retry_after: Opt
     if status == 403:
         return ProviderAuthError(t("http.403", tag=tag, detail=detail), **meta)
     if status == 404:
-        return ProviderRequestError(t("http.404", tag=tag, model=model), **meta)
+        return ProviderRequestError(t("http.404", tag=tag, model=model, detail=detail or "-"), **meta)
     if status == 408:
         return ProviderTimeout(t("http.408", tag=tag), **meta)
     if status == 429:
@@ -1035,7 +1035,7 @@ class GeminiProvider(Provider):
             from google.genai import errors, types
         except ImportError as exc:
             raise ProviderError(t("provider.package_missing", package="google-genai", extra="gemini")) from exc
-        self._types, self._errors = types, errors
+        self._types, self._errors, self._base_url = types, errors, settings.base_url
         http: Dict[str, Any] = {"timeout": int((settings.timeout or DEFAULT_TIMEOUT) * 1000)}  # milisaniye
         if settings.base_url:
             http["base_url"] = settings.base_url
@@ -1168,9 +1168,10 @@ class GeminiProvider(Provider):
 
     def _wrap_error(self, exc: Exception, model: str) -> ProviderError:
         if isinstance(exc, self._errors.APIError):
-            return _http_error(
-                "[gemini]", getattr(exc, "code", 0) or 0, getattr(exc, "message", None) or str(exc), model, _retry_after(exc)
-            )
+            status, detail = getattr(exc, "code", 0) or 0, getattr(exc, "message", None) or str(exc)
+            if status == 404 and self._base_url:  # yanlış adres de 404 verir: nereye gidildiği görünsün
+                detail = f"{detail} (GEMINI_BASE_URL: {self._base_url})"
+            return _http_error("[gemini]", status, detail, model, _retry_after(exc))
         name = type(exc).__name__
         if "Timeout" in name:
             return ProviderTimeout(t("provider.timeout", tag="[gemini]"))
