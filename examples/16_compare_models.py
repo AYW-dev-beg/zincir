@@ -6,6 +6,7 @@ Argüman verilmezse ortam değişkenlerindeki model ölçülür. Kendi vakaları
 """
 import os
 import sys
+from collections import Counter
 from pathlib import Path
 
 from zincir import new_session
@@ -26,6 +27,8 @@ for ad in modeller:
     tutarlar = [x.result.cost for x in rapor.results]
     maliyet = "bilinmiyor" if None in tutarlar else f"{sum(tutarlar):.6f}"
     print(f"{ad:<32} {f'{rapor.passed}/{rapor.total}':>7} {maliyet:>14} {rapor.mean_seconds:>8.1f} s")
+    for hata, adet in Counter(x.result.error for x in rapor.failures() if not x.result.ok).items():
+        print(f"    ✗ {adet} soru çalışmadı: {hata}")
     for x in rapor.failures():
-        neden = f"hata: {x.result.error_kind}" if not x.result.ok else x.result.text[:80].replace("\n", " ")
-        print(f"    ✗ {x.case.id}: {neden}")
+        if x.result.ok:
+            print(f"    ✗ {x.case.id}: {x.result.text[:80]}".replace("\n", " "))

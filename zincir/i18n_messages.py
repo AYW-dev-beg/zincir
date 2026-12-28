@@ -98,6 +98,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         'en': 'Ask: ',
         'tr': 'Sor: ',
     },
+    'cli.env_loaded': {
+        'en': 'Read from .env: {names}',
+        'tr': '.env dosyasından okundu: {names}',
+    },
     'cli.input_ended': {
         'en': '\nInput stream ended.',
         'tr': '\nGiriş akışı sonlandı.',

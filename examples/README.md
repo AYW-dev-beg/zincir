@@ -8,6 +8,8 @@ export ZINCIR_PROVIDER=openai ZINCIR_MODEL=gpt-5-mini OPENAI_API_KEY=sk-...
 python examples/01_quickstart.py
 ```
 
+Anahtarınız `.env` dosyasındaysa önce terminale yükleyin: `set -a; source .env; set +a`
+
 | Dosya | Konu |
 |---|---|
 | `01_quickstart.py` | tek soru, metrikler, hata kodları |
