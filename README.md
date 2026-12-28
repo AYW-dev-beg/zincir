@@ -153,6 +153,20 @@ def sonraki(onceki):                     # önceki sonuç -> yeni soru; None bit
 results = s.send_all(sonraki, max_turns=5)
 ```
 
+### Konuşmanın ortasında model değiştirmek
+
+Geçmiş korunur: yerelde başlayıp zor soruda buluta geçebilirsiniz.
+
+<!-- çalıştırma -->
+```python
+s = new_session("ollama", "qwen3:8b", status=True)
+s.send("Adım Deniz, küçük bir kafe açıyorum.")
+s.set_provider("openai", "gpt-5-mini")             # önceki mesajları yeni model de görür
+s.send("Bana üç isim öner.")
+```
+
+Yerelden buluta geçince konuşmanın tamamı yeni sağlayıcıya gider. Çalışan örnek: `examples/17_switch_provider.py`.
+
 ### Paralel toplu iş
 
 ```python
@@ -288,6 +302,9 @@ for ev in s.send_stream("1042 nerede?", tools=[siparis_durumu]):
     elif isinstance(ev, TextDelta):
         print(ev.text, end="", flush=True)
 ```
+
+Yalnızca terminalde görünsün istiyorsanız döngü gerekmez: `new_session(..., status=True)`. `send` sürerken ne yapıldığı
+yazılır, iş bitince silinir.
 
 Durumlar: `retrieving`, `waiting`, `thinking`, `answering`, `tool`, `running_code`, `fixing`, `summarizing`. Terminal
 sohbetinde bu yazı kendiliğinden görünür ve cevap başlayınca silinir.

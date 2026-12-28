@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import shutil
 import sys
+import threading
 import traceback
 from typing import Any, TextIO
 
@@ -25,30 +26,41 @@ class _StatusLine:
     def __init__(self) -> None:
         self._out: TextIO | None = None
         self._length = 0
+        self._lock = threading.RLock()  # paralel turlar (batch) birbirinin yazısını yarım silmesin
 
     def show(self, text: str, out: TextIO | None = None) -> None:
-        self.clear()
-        stream = out or sys.stdout
-        if not text or not (getattr(stream, "isatty", None) and stream.isatty()):
-            return
-        room = max(shutil.get_terminal_size().columns // 2 - 2, 10)
-        text = f"[{text if len(text) <= room else text[:room - 1] + '…'}]"
-        stream.write(text)
-        stream.flush()
-        self._out, self._length = stream, len(text)
+        with self._lock:
+            self.clear()
+            stream = out or sys.stdout
+            if not text or not (getattr(stream, "isatty", None) and stream.isatty()):
+                return
+            room = max(shutil.get_terminal_size().columns // 2 - 2, 10)
+            text = f"[{text if len(text) <= room else text[:room - 1] + '…'}]"
+            stream.write(text)
+            stream.flush()
+            self._out, self._length = stream, len(text)
 
     def clear(self) -> None:
-        if self._out is None:
-            return
-        stream, n = self._out, self._length
-        self._out, self._length = None, 0
-        stream.write("\b" * n + " " * n + "\b" * n)
-        stream.flush()
+        with self._lock:
+            if self._out is None:
+                return
+            stream, n = self._out, self._length
+            self._out, self._length = None, 0
+            stream.write("\b" * n + " " * n + "\b" * n)
+            stream.flush()
 
 
 _status_line = _StatusLine()  # terminal tektir: bu modüldeki her çıktı önce bunu siler
 show_status = _status_line.show
 clear_status = _status_line.clear
+
+
+def show_only_status(event: Event) -> None:
+    """new_session(status=True): cevabı basmadan yalnızca durum yazısını gösterir."""
+    if isinstance(event, Status):
+        show_status(event.text)
+    elif not isinstance(event, (TextDelta, ThinkingDelta, StreamEnd)):
+        clear_status()  # araç/kod önerisi: onay işlevi terminalde soru sorabilir
 
 
 def print_reporter(level: str, message: str) -> None:

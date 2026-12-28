@@ -71,7 +71,7 @@ from .interfaces import AssistantEngine, Executor, Memory, SearchEngine, resolve
 from .messages import Message, TextPart, ToolCallPart, to_message
 from .structured import enforce as enforce_schema, to_spec
 from .context import CallContext, taint
-from .console import TerminalRenderer, clear_status, print_reporter, show_status, terminal_approver, terminal_tool_approver
+from .console import TerminalRenderer, clear_status, print_reporter, show_only_status, show_status, terminal_approver, terminal_tool_approver
 from .console import print_result_issues as _print_result_issues
 from .events import Notice, fan_out
 from .settings import Config, GenerationOptions, OllamaOptions, ThinkingOptions, make_config
