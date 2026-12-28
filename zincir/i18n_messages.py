@@ -771,8 +771,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         'tr': '{tag} erişim reddedildi (HTTP 403): {detail}',
     },
     'http.404': {
-        'en': '{tag} model or endpoint not found: {model} (HTTP 404)',
-        'tr': '{tag} model veya uç nokta bulunamadı: {model} (HTTP 404)',
+        'en': '{tag} model or endpoint not found: {model} (HTTP 404): {detail}',
+        'tr': '{tag} model veya uç nokta bulunamadı: {model} (HTTP 404): {detail}',
     },
     'http.408': {
         'en': '{tag} server-side timeout (HTTP 408)',
