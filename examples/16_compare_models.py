@@ -12,10 +12,10 @@ from zincir import new_session
 from zincir.evals import load_cases, run_eval
 
 VERI = Path(__file__).parent / "data"
-VAKALAR = VERI / "vakalar.jsonl"
+VAKALAR = VERI / "karsilastirma.jsonl"  # hesap, sınır değeri, istisna ve belgede olmayan bilgi soruları
 BELGELER = [VERI / "kargo.md", VERI / "iade.md"]
 
-talimat = "Yalnızca bu belgelere göre, kısa cevap ver:\n\n" + "\n\n".join(b.read_text(encoding="utf-8") for b in BELGELER)
+talimat = "Yalnızca bu belgelere göre, kısa cevap ver. Cevap belgelerde yoksa yalnızca 'bilgi yok' yaz.\n\n" + "\n\n".join(b.read_text(encoding="utf-8") for b in BELGELER)
 modeller = sys.argv[1:] or [f"{os.environ.get('ZINCIR_PROVIDER', 'ollama')}:{os.environ.get('ZINCIR_MODEL', '')}"]
 
 print(f"{'model':<32} {'doğru':>7} {'maliyet (USD)':>14} {'ort. süre':>10}")
