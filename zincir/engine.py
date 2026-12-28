@@ -42,6 +42,7 @@ from .providers import (
     Usage,
     available_providers,
     build_options,
+    default_model,
     get_provider,
     options_to_overrides,
     provider_needs_key,
@@ -331,12 +332,11 @@ class BaseEngine:
         old_provider = self._active_loaded_provider or self.provider
         old_model = self._active_loaded_model or self.model_name
         target_model = model_name or self.cfg.provider.models.get(new_name)
-        if not target_model:
-            if new_name != self.provider_name:
-                raise ValueError(
-                    t("provider.no_default_model", provider=new_name)
-                )
+        if not target_model and new_name == self.provider_name:
             target_model = self.model_name
+        target_model = target_model or default_model(self.cfg, new_name)
+        if not target_model:
+            raise ValueError(t("provider.no_default_model", provider=new_name))
 
         same_target = old_provider is new_provider and old_model == target_model
         if should_unload and old_model and not same_target:
@@ -588,7 +588,7 @@ class BaseEngine:
         if name != self.provider_name:
             provider = get_provider(name, provider_settings(self.cfg, name))
         model = model_name or (
-            self.model_name if name == self.provider_name else self.cfg.provider.models.get(name)
+            self.model_name if name == self.provider_name else default_model(self.cfg, name)
         )
         if not model:
             raise ValueError(t("provider.no_model", provider=name))

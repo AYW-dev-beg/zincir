@@ -77,7 +77,8 @@ export OPENAI_API_KEY=sk-...
 export ZINCIR_PROVIDER=openai ZINCIR_MODEL=gpt-5-mini     # verilirse new_session() argümansız çalışır
 ```
 
-Hiçbir şey verilmezse sağlayıcı yerel Ollama'dır; sunucu kapalıysa kendiliğinden başlatılır. Terminalde sohbet için `zincir` yazmanız yeterli.
+Hiçbir şey verilmezse sağlayıcı yerel Ollama'dır; sunucu kapalıysa kendiliğinden başlatılır, model olarak cihazda yüklü
+olanlardan en son indirileni seçilir (`s.model`). Yeni model indirince seçim değişir: kalıcı işlerde modeli yazın. Terminalde sohbet için `zincir` yazmanız yeterli.
 
 ### Tarayıcıda denemek
 

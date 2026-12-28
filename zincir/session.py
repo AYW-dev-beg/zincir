@@ -188,7 +188,7 @@ class ChatSession:
         """Yeni, bağımsız oturum. Ayarlar: config'in kopyası (None -> make_config(): varsayılanlar + ortam
         değişkenleri), üstüne bu argümanlar (yalnızca bu oturumda; kaynakları /config'te "session" görünür).
 
-        provider/model: provider verilip model verilmezse cfg.provider.models'teki varsayılan; o da yoksa ValueError.
+        provider/model: model verilmezse cfg.provider.models'teki varsayılan, ollama'da cihazda yüklü model; yoksa ValueError.
         api_key / base_url: yalnızca bu oturumun sağlayıcısı için.
         think : True/False ya da "low" | "medium" | "high" (açık + derinlik).
         resume: kayıtlı oturumun kimliği (ya da benzersiz başı); geçmişi yüklenir ve kayıt aynı klasöre sürer
@@ -199,6 +199,11 @@ class ChatSession:
         cfg = _session_config(config, provider=provider, model=model, api_key=api_key, base_url=base_url,
                               system_prompt=system_prompt, language=language, think=think, stream=stream,
                               record=True if resume and record is None else record, trusted_input=trusted_input)
+        if not cfg.model:
+            found = _engine.default_model(cfg, cfg.provider.name)  # ollama: cihazda yüklü model
+            if found:
+                cfg.set("provider.model", found)
+                reporter("info", t("ollama.model_chosen", model=found))
         if not cfg.model:
             raise ValueError(t("provider.no_default_model", provider=cfg.provider.name) if provider
                              else t("session.no_model", provider=cfg.provider.name))
@@ -245,8 +250,8 @@ class ChatSession:
             self.cfg.set("provider.model", model_name)
         self.assistant.set_model(model_name)
 
-    def _default_model_for(self, provider_name: str) -> str | None:
-        return self.cfg.provider.models.get(provider_name)
+    def _default_model_for(self, provider_name: str) -> str:
+        return _engine.default_model(self.cfg, provider_name)
 
     def set_provider(self, provider_name: str, model_name: str | None = None) -> str:
         """Sağlayıcıyı (ve gerekirse modeli) değiştirir, etkin modeli döndürür.

@@ -129,8 +129,11 @@ def test_code_check_feedback_in_english(fake):
     assert "module 'os' is not allowed" in r.code_runs[0].output
 
 
-def test_cli_session_uses_cli_prompt_and_marker(fake):
+def test_cli_session_uses_cli_prompt_and_marker(fake, monkeypatch):
     from zincir.session import ChatSession
+
+    monkeypatch.setenv("ZINCIR_PROVIDER", "fake")
+    monkeypatch.setenv("ZINCIR_MODEL", "m")
 
     s = ChatSession.create_default()
     assert "tool_code" in s.assistant._resolve_system_prompt() or "tool_code" in s.assistant.memory.system_prompt_text

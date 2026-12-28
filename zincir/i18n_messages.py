@@ -878,6 +878,28 @@ MESSAGES: dict[str, dict[str, str]] = {
         'en': 'An image given by URL has no bytes',
         'tr': 'URL ile verilen görselin baytı yok',
     },
+    'ollama.model_chosen': {
+        'en': 'No model given; using the installed one: {model} (to choose another: ZINCIR_MODEL)',
+        'tr': 'Model verilmedi, yüklü olan kullanılıyor: {model} (başkasını seçmek için: ZINCIR_MODEL)',
+    },
+    'ollama.model_missing': {
+        'en': '[ollama] model not installed: {model}. To download it: ollama pull {model}',
+        'tr': '[ollama] model yüklü değil: {model}. İndirmek için: ollama pull {model}',
+    },
+    'ollama.model_missing_others': {
+        'en': '[ollama] model not installed: {model}. Installed: {installed}. To download it: ollama pull {model}',
+        'tr': '[ollama] model yüklü değil: {model}. Yüklü olanlar: {installed}. İndirmek için: ollama pull {model}',
+    },
+    'ollama.no_default': {
+        'en': '{error}\nTo use another provider, set ZINCIR_PROVIDER and ZINCIR_MODEL.',
+        'tr': '{error}\nBaşka bir sağlayıcı kullanmak için ZINCIR_PROVIDER ve ZINCIR_MODEL ayarlayın.',
+    },
+    'ollama.none_installed': {
+        'en': '[ollama] no chat model is installed on this device. Pick one at https://ollama.com/library and download it: '
+              'ollama pull <model>',
+        'tr': '[ollama] bu cihazda yüklü sohbet modeli bulunamadı. https://ollama.com/library adresinden seçip indirin: '
+              'ollama pull <model>',
+    },
     'ollama.not_installed': {
         'en': '[ollama] not running, and the ollama program was not found to start it (https://ollama.com/download)',
         'tr': '[ollama] çalışmıyor; başlatmak için ollama programı da bulunamadı (https://ollama.com/download)',
