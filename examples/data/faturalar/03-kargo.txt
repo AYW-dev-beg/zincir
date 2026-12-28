@@ -1,0 +1,7 @@
+HIZLI ADIM KARGO A.Ş.
+FATURA  HA-5570            15/12/2026
+
+Yurt içi gönderi    18 adet x 60,00 TL
+Kutu                18 adet x 10,00 TL
+KDV                 252,00 TL
+TOPLAM              1.612,00 TL
