@@ -1,0 +1,10 @@
+KALEM KIRTASİYE LTD.
+Fatura No: KK-2041        Tarih: 03.12.2026
+
+Ürün                Adet   Birim fiyat   Tutar
+A4 kağıt (paket)      10        120,00   1.200,00
+Tükenmez kalem        25         12,00     300,00
+
+Ara toplam: 1.500,00 TL
+KDV (%20):    300,00 TL
+Genel toplam: 1.800,00 TL

@@ -1,6 +1,8 @@
 """examples/ klasöründeki örnekler sahte sağlayıcıyla uçtan uca çalışıyor mu (ağ/anahtar gerekmez)."""
 from __future__ import annotations
 
+import csv
+import json
 import py_compile
 import runpy
 import sys
@@ -51,6 +53,50 @@ def test_examples_expected_output(example_env, capsys):
     out = capsys.readouterr().out
     assert "çalıştı | çalıştırıcı=local" in out and "çıktı: 1060" in out
     assert "trusted=False" in out
+
+
+SAHNE = {"baslik": "Yağmur", "eylem": "Robot <b>bekler</b>", "gorsel_en": "a robot waits in the rain", "karakterler": ["Robi"],
+         "kamera": "wide shot", "sure_sn": 4, "gok_rengi": '#000"/><script>', "zemin_rengi": "#223344",
+         "figurler": [{"emoji": "🤖", "x": 50, "y": 900, "boyut": 20}]}
+FILM = {"baslik": "Eve Dönüş", "stil_en": "Soft watercolor.", "karakterler": [{"ad": "Robi", "gorunum_en": "small rusty robot"}],
+        "sahneler": [SAHNE, {**SAHNE, "baslik": "Ev"}]}
+
+
+def test_storyboard_revises_only_the_chosen_scene(example_env, monkeypatch, tmp_path, capsys):
+    yeni = {**SAHNE, "baslik": "Gece", "gorsel_en": "a dark street"}
+    example_env.replies, example_env._queue = None, ["Bir hikâye.", json.dumps(FILM), json.dumps(yeni)]
+    girdiler = iter(["9: olmaz", "1: gece olsun", ""])
+    monkeypatch.setattr("builtins.input", lambda soru="": next(girdiler))
+    monkeypatch.setattr(sys, "stdin", type("Terminal", (), {"isatty": lambda self: True})())
+    runpy.run_path(str(EXAMPLES / "14_storyboard.py"), run_name="__main__")
+
+    klasor = tmp_path / "veri" / "storyboard"
+    sayfa = (klasor / "storyboard.html").read_text(encoding="utf-8")
+    assert "1. Gece" in sayfa and "2. Ev" in sayfa and "Yağmur" not in sayfa
+    assert "<script>" not in sayfa and "<b>bekler" not in sayfa  # model metni sayfaya kod olarak giremez
+    promptlar = json.loads((klasor / "promptlar.json").read_text(encoding="utf-8"))
+    assert promptlar[0]["prompt"] == "Soft watercolor. wide shot. a dark street. Robi: small rusty robot"
+    assert all("small rusty robot" in p["prompt"] for p in promptlar)
+    assert "düzeltme (sahne 1)" in capsys.readouterr().out
+
+
+def test_documents_to_csv_flags_wrong_total(example_env, tmp_path):
+    def fatura(call):
+        metin = call.messages[-1].text
+        if "HA-5570" in metin:
+            kalemler, kdv, toplam = [("Gönderi", 18, 60), ("Kutu", 18, 10)], 252, 1612
+        elif "BE-88913" in metin:
+            kalemler, kdv, toplam = [("Sunucu", 1, 950), ("Disk", 2, 75)], 220, 1320
+        else:
+            return "okuyamadım"
+        return json.dumps({"firma": "F", "fatura_no": "1", "tarih": "2026-12-15", "kdv": kdv, "toplam": toplam,
+                           "kalemler": [{"ad": a, "adet": n, "birim_fiyat": b} for a, n, b in kalemler]})
+
+    example_env.replies = fatura
+    runpy.run_path(str(EXAMPLES / "15_documents_to_csv.py"), run_name="__main__")
+    with open(tmp_path / "veri" / "faturalar.csv", encoding="utf-8-sig", newline="") as dosya:
+        durumlar = [satir["durum"] for satir in csv.DictReader(dosya, delimiter=";")]
+    assert durumlar == ["okunamadı: schema", "tamam", "kontrol et: hesaplanan 1512.00"]
 
 
 def test_fastapi_example_compiles():

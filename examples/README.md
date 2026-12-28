@@ -23,5 +23,8 @@ python examples/01_quickstart.py
 | `11_custom_memory.py` | hazır hafıza yerine kendi hafıza sınıfın |
 | `12_tools.py` | araçlar: model Python işlevlerini çağırır, riskli olan onaydan geçer |
 | `13_tool_file.py` | hazır araçlar ve araçları ayrı dosyada tutmak (`araclar.py`, `@tool`) |
+| `14_storyboard.py` | fikir → senaryo → sahneler → HTML taslak → onay → üretime hazır görsel/video prompt'ları |
+| `15_documents_to_csv.py` | bir klasör faturadan CSV; toplamı tutmayan satır işaretlenir |
+| `16_compare_models.py` | aynı vakalar farklı modellerde: doğruluk, maliyet, süre |
 
 `04` ve `10` gömme modeli için `ZINCIR_EMBEDDER` okur: `ollama` (varsayılan), `openai`, `gemini`.
