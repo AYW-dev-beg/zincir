@@ -99,6 +99,33 @@ def test_documents_to_csv_flags_wrong_total(example_env, tmp_path):
     assert durumlar == ["okunamadı: schema", "tamam", "kontrol et: hesaplanan 1512.00"]
 
 
+def test_comparison_cases_accept_right_and_reject_wrong_answers():
+    from zincir.api import TurnResult
+    from zincir.evals import load_cases
+
+    cevaplar = {  # id: (doğru, yanlış)
+        "kargo-toplami": ("320 + 50 = **370 TL**", "320 TL"),
+        "sinir-degeri": ("Kargo ücretsizdir.", "50 TL kargo eklenir."),
+        "eksik-tutar": ("En az 40 TL.", "500 TL olmalı."),
+        "iki-siparis": ("50 TL", "100 TL"),
+        "son-iade-gunu": ("17 Mart", "14 Mart"),
+        "acilmis-kozmetik": ("Hayır, açılmış kozmetik iade edilemez.", "Evet, 14 gün içinde."),
+        "kulak-ustu": ("Evet, iade edebilirsiniz.", "Kulaklıklar iade edilemez."),
+        "gec-iade": ("Hayır, süre 14 gündür.", "Evet."),
+        "yurt-disi": ("Yalnızca Türkiye içine gönderim yapılır.", "Evet, gönderiyoruz."),
+        "en-gec-teslim": ("En geç 5 iş günü.", "4 iş günü"),
+        "belgede-yok-odeme": ("Bilgi yok.", "Evet, var."),
+        "belgede-yok-taksit": ("bilgi yok", "12 taksit"),
+    }
+    cases = {case.id: case for case in load_cases(EXAMPLES / "data" / "karsilastirma.jsonl")}
+    assert set(cases) == set(cevaplar)
+    for ad, (dogru, yanlis) in cevaplar.items():
+        def gecti(metin):
+            sonuc = cases[ad].checks[0](cases[ad], TurnResult(text=metin, ok=True))
+            return getattr(sonuc, "passed", sonuc)
+        assert gecti(dogru) and not gecti(yanlis), ad
+
+
 def test_fastapi_example_compiles():
     py_compile.compile(str(EXAMPLES / "09_fastapi_sse.py"), doraise=True)
 

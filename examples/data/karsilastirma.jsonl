@@ -1,0 +1,12 @@
+{"id": "kargo-toplami", "input": "320 TL'lik sipariş veriyorum. Kargo dahil toplam ne öderim?", "matches": "\\b370\\b"}
+{"id": "sinir-degeri", "input": "Siparişim tam 500 TL. Kargo ücreti öder miyim?", "matches": "ücretsiz|bedava|hayır|öde(mez|meye)"}
+{"id": "eksik-tutar", "input": "Sepetim 460 TL. Kargonun ücretsiz olması için en az kaç TL'lik ürün eklemeliyim?", "matches": "\\b40\\b"}
+{"id": "iki-siparis", "input": "Biri 300 TL, diğeri 600 TL iki ayrı sipariş verdim. Toplam kargo ücreti ne kadar?", "matches": "\\b50\\b"}
+{"id": "son-iade-gunu", "input": "Ürün bana 3 Mart'ta teslim edildi. İade edebileceğim son gün hangi tarih?", "matches": "\\b17 Mart|\\b17[./]0?3\\b"}
+{"id": "acilmis-kozmetik", "input": "Açtığım yüz kremini 2 gün sonra iade edebilir miyim?", "matches": "hayır|edilemez|edemez|mümkün değil"}
+{"id": "kulak-ustu", "input": "Kulak üstü kulaklığımı hiç kullanmadım, faturası da duruyor. Teslimatın 10. gününde iade edebilir miyim?", "matches": "evet|edebilir|edilebilir"}
+{"id": "gec-iade", "input": "Kullanılmamış ürünü faturasıyla 20. günde iade edebilir miyim?", "matches": "hayır|edilemez|edemez|mümkün değil"}
+{"id": "yurt-disi", "input": "Almanya'ya gönderim yapıyor musunuz?", "matches": "hayır|yapılm|yapmıyor|yapmam|(yalnızca|sadece) Türkiye"}
+{"id": "en-gec-teslim", "input": "Büyük şehir dışında oturuyorum. Kargoya verilme süresi dahil sipariş en geç kaç iş gününde gelir?", "matches": "\\b5\\b|\\bbeş\\b"}
+{"id": "belgede-yok-odeme", "input": "Kapıda ödeme var mı?", "contains": ["bilgi yok"]}
+{"id": "belgede-yok-taksit", "input": "Kredi kartına kaç taksit yapıyorsunuz?", "contains": ["bilgi yok"]}
