@@ -1056,9 +1056,13 @@ MESSAGES: dict[str, dict[str, str]] = {
         'en': '\nMODEL PERFORMANCE REPORT: {provider}/{model} (session)\n\nTotal time (turn)       : {m.total_sec} s\nPrompt tokens (turn)    : {m.prompt_tokens}\nPrompt tokens (session) : {m.session_prompt_tokens}\nOutput tokens (turn)    : {m.generation_tokens}\nOutput tokens (session) : {m.session_generation_tokens}\nTotal context           : {m.session_total_tokens} tokens\n\nCost (turn)             : {cost}\n',
         'tr': '\nMODEL PERFORMANS RAPORU: {provider}/{model} (Oturum Geneli)\n\nToplam Süre (Bu tur)   : {m.total_sec} saniye\nOkunan Token(Bu tur)   : {m.prompt_tokens}\nOkunan Toplam Token    : {m.session_prompt_tokens}\nÜretilen Token (Bu tur): {m.generation_tokens}\nÜretilen Toplam Token  : {m.session_generation_tokens}\nGenel Toplam Bağlam    : {m.session_total_tokens} token\n\nÇıkan Ücret (Bu tur)   : {cost}\n',
     },
+    'report.speed': {
+        'en': ' | Speed: {value} tok/s',
+        'tr': ' | Üretim Hızı: {value} token/s',
+    },
     'report.turn_line': {
-        'en': 'Time: {m.total_sec} s | {m.total_tokens} tokens this turn | Speed: {m.tokens_per_sec} tok/s\n{m.session_total_tokens} tokens in session | Time to first token: {m.time_to_first_token} s | Session cost: {cost} USD{unpriced}\n',
-        'tr': 'Toplam Süre: {m.total_sec} saniye | Bu Mesajda {m.total_tokens} Token Yakıldı | Üretim Hızı: {m.tokens_per_sec} token/s\nToplam {m.session_total_tokens} Token Yakıldı. | İlk Token Süresi: {m.time_to_first_token} saniye | Toplam Çıkan Ücret: {cost} USD{unpriced}\n',
+        'en': 'Time: {m.total_sec} s | {m.total_tokens} tokens this turn{speed}\n{m.session_total_tokens} tokens in session | Time to first token: {m.time_to_first_token} s | Session cost: {cost} USD{unpriced}\n',
+        'tr': 'Toplam Süre: {m.total_sec} saniye | Bu Mesajda {m.total_tokens} Token Yakıldı{speed}\nToplam {m.session_total_tokens} Token Yakıldı. | İlk Token Süresi: {m.time_to_first_token} saniye | Toplam Çıkan Ücret: {cost} USD{unpriced}\n',
     },
     'report.unpriced_turns': {
         'en': ' (+{count} unpriced turns)',

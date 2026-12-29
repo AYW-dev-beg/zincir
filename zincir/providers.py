@@ -689,9 +689,10 @@ class OpenAICompatibleProvider(Provider):
                 content = getattr(delta, "content", None) or ""
                 full_text += content
                 full_thinking += thinking
-                for piece in getattr(delta, "tool_calls", None) or []:
+                tool_pieces = getattr(delta, "tool_calls", None) or []
+                for piece in tool_pieces:
                     self._collect_tool_call(pending, piece)
-                if (thinking or content) and first_token_at is None:
+                if (thinking or content or tool_pieces) and first_token_at is None:
                     first_token_at = time.perf_counter()
                 if thinking:
                     generated_chars += len(thinking)
@@ -949,6 +950,9 @@ class AnthropicProvider(Provider):
                             usage = getattr(event, "usage", None)
                             if usage is not None and getattr(usage, "output_tokens", None) is not None:
                                 output_tokens = usage.output_tokens
+                        elif etype == "content_block_start":  # düşünme ve araç çağrısı da üretimdir
+                            if first_token_at is None:
+                                first_token_at = time.perf_counter()
                         elif etype == "content_block_delta":
                             delta = event.delta
                             dtype = getattr(delta, "type", "")
@@ -1127,6 +1131,8 @@ class GeminiProvider(Provider):
                 for part in getattr(content, "parts", None) or []:
                     call = getattr(part, "function_call", None)
                     if call is not None:
+                        if first_token_at is None:
+                            first_token_at = time.perf_counter()
                         signature = getattr(part, "thought_signature", None)
                         calls.append(ToolCallPart(
                             call.id or _new_call_id(), call.name, dict(call.args or {}),
