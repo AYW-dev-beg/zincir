@@ -12,7 +12,7 @@ Bir tur (_ask_turn):
     memory       geçmiş ve özetleme                          recording    oturum kaydı ve kaldığı yerden açma
     metrics      tur ölçümleri, oturum toplamları             structured   şema ve onarım döngüsü
     knowledge    RAG bilgi bankası (dosya listesi dahil)      rag          RAG eşikleri ve bağlam metni
-    tools        araçlar: işlevden şema, onay, çalıştırma
+    tool_runner  araçlar: işlevden şema, onay, çalıştırma
     settings     bütün ayarlar (Config)                       prompts      modele giden bütün metinler
     interfaces   kendi parçanızı takmak için arayüzler (Memory, Executor, Embedder...)
 

@@ -1,7 +1,6 @@
 """Ortak fixture'lar. Testler ağa, Ollama'ya ya da API anahtarına ihtiyaç duymaz.
 
-Bu testler büyük ölçüde KARAKTERİZASYON testidir: bugünkü davranışı sabitler. Bir sonraki adımlarda
-bilerek değişecek davranışlar (Türkçe metrik anahtarları, kütüphaneden print vb.) `# DEĞİŞECEK` ile işaretlidir.
+Bu testler büyük ölçüde KARAKTERİZASYON testidir: bugünkü davranışı sabitler.
 """
 from __future__ import annotations
 
