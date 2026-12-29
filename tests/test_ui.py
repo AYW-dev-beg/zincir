@@ -306,3 +306,12 @@ def test_command_line(fake, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["zincir", "ui", "--tools", "yok.py"])
     with pytest.raises(SystemExit, match="yok.py"):
         entry.main()
+
+
+def test_missing_provider_package_is_shown(ui, monkeypatch):
+    monkeypatch.setitem(sys.modules, "openai", None)
+    monkeypatch.setenv("OPENAI_API_KEY", "paketsiz-ui")
+    c = ui("sonra çalışır")
+    status, body = c.call("/api/send", {"text": "x", "provider": "openai", "model": "m"})
+    assert status == 400 and "pip install zincir[openai]" in body["error"]
+    assert c.events()[-1]["ok"]

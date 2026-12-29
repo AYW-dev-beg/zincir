@@ -294,6 +294,10 @@ class BaseEngine:
     def provider_needs_key(name: str) -> bool:
         return provider_needs_key(name)
 
+    def provider_has_key(self, name: str) -> bool:
+        """Anahtar ayarda ya da ortam değişkeninde var mı."""
+        return bool(provider_settings(self.cfg, name).api_key)
+
     def price_label(self, provider: str | None = None, model: str | None = None) -> str:
         return format_price(resolve_price(self.cfg.provider.prices, provider or self.provider_name, model or self.model_name))
 

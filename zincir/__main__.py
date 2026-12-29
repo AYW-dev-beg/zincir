@@ -66,7 +66,7 @@ def main() -> None:
 
             return run_ui(args.tools, port=args.port, open_browser=not args.no_browser)
         chat(tools=args.tools)
-    except (TypeError, ValueError) as err:  # yüklenemeyen araç dosyası, eksik anahtar...
+    except (TypeError, ValueError, ImportError) as err:  # yüklenemeyen araç dosyası, eksik anahtar ya da paket...
         sys.exit(f"zincir: {err}")
 
 

@@ -227,7 +227,11 @@ def load_html(path: Path) -> list[Document]:
 def load_csv(path: Path) -> list[Document]:
     """Her satır 'başlık: değer' çiftleriyle bir satır metne çevrilir (tablo aramada sözcüklerle bulunur)."""
     text = _read_text(path)
-    reader = csv.DictReader(io.StringIO(text), dialect=csv.Sniffer().sniff(text[:2048], delimiters=",;\t|"))
+    try:
+        dialect: Any = csv.Sniffer().sniff(text[:2048], delimiters=",;\t|")
+    except csv.Error:  # tek sütun ya da boş dosya: ayraç yok
+        dialect = csv.excel_tab if path.suffix.lower() == ".tsv" else csv.excel
+    reader = csv.DictReader(io.StringIO(text), dialect=dialect)
     lines = ["; ".join(f"{k}: {v}" for k, v in row.items() if k) for row in reader]
     return [Document("\n".join(lines), metadata={"source": str(path), "title": path.name})]
 
@@ -235,7 +239,7 @@ def load_csv(path: Path) -> list[Document]:
 def load_json(path: Path) -> list[Document]:
     text = _read_text(path)
     if path.suffix.lower() == ".jsonl":
-        items = [json.loads(line) for line in text.splitlines() if line.strip()]
+        items = [json.loads(line) for line in text.split("\n") if line.strip()]
         body = "\n".join(json.dumps(i, ensure_ascii=False) for i in items)
     else:
         body = json.dumps(json.loads(text), ensure_ascii=False, indent=1)
@@ -288,11 +292,25 @@ def load_file(path: str | os.PathLike) -> list[Document]:
     return [d for d in loader(p) if d.text.strip()]
 
 
-def load_path(path: str | os.PathLike, patterns: Sequence[str] = DEFAULT_PATTERNS, recursive: bool = True) -> list[Document]:
-    """Dosya ya da klasör. Klasörde patterns'a uyan dosyalar (gizli/.git/venv klasörleri hariç)."""
+def load_path(path: str | os.PathLike, patterns: Sequence[str] = DEFAULT_PATTERNS, recursive: bool = True,
+              on_error: Callable[[Path, Exception], None] | None = None) -> list[Document]:
+    """Dosya ya da klasör. Klasörde patterns'a uyan dosyalar (gizli/.git/venv klasörleri hariç).
+    on_error(dosya, hata): verilirse okunamayan dosya atlanır; verilmezse hata yükselir. Eksik paket (ImportError)
+    her durumda yükselir."""
+    def load(file: Path) -> list[Document]:
+        try:
+            return load_file(file)
+        except ImportError:
+            raise
+        except Exception as err:
+            if on_error is None:
+                raise
+            on_error(file, err)
+            return []
+
     p = Path(path)
     if p.is_file():
-        return load_file(p)
+        return load(p)
     if not p.is_dir():
         raise FileNotFoundError(t("docs.not_found", path=p))
     files: set[Path] = set()
@@ -303,7 +321,7 @@ def load_path(path: str | os.PathLike, patterns: Sequence[str] = DEFAULT_PATTERN
         rel = file.relative_to(p).parts
         if any(part in _SKIP_DIRS or part.startswith(".") for part in rel[:-1]) or not file.is_file():
             continue
-        docs.extend(load_file(file))
+        docs.extend(load(file))
     return docs
 
 

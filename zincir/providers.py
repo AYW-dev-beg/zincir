@@ -73,6 +73,11 @@ class ProviderRequestError(ProviderError):
     kind, retryable = "request", False
 
 
+class ProviderPackageMissing(ProviderError, ImportError):
+    """Sağlayıcının Python paketi kurulu değil. ImportError da olduğu için oturum kuran kod (terminal, ui) kurulum
+    hatası olarak yakalayabilir."""
+
+
 class ProviderBlocked(ProviderError):
     """İçerik/güvenlik filtresi isteği reddetti."""
     kind, retryable = "blocked", False
@@ -322,7 +327,7 @@ def _ollama():
     try:
         import ollama
     except ImportError as exc:
-        raise ProviderError(t("provider.package_missing", package="ollama", extra="ollama")) from exc
+        raise ProviderPackageMissing(t("provider.package_missing", package="ollama", extra="ollama")) from exc
     return ollama
 
 
@@ -555,7 +560,7 @@ class OpenAICompatibleProvider(Provider):
         try:
             import openai
         except ImportError as exc:
-            raise ProviderError(t("provider.package_missing", package="openai", extra="openai")) from exc
+            raise ProviderPackageMissing(t("provider.package_missing", package="openai", extra="openai")) from exc
         self._openai = openai
         self._sdk = openai.OpenAI(
             api_key=self.api_key or "EMPTY",
@@ -815,7 +820,7 @@ class AnthropicProvider(Provider):
         try:
             import anthropic
         except ImportError as exc:
-            raise ProviderError(t("provider.package_missing", package="anthropic", extra="anthropic")) from exc
+            raise ProviderPackageMissing(t("provider.package_missing", package="anthropic", extra="anthropic")) from exc
         self._anthropic = anthropic
         kwargs: Dict[str, Any] = {"api_key": settings.api_key, "timeout": settings.timeout or DEFAULT_TIMEOUT}
         if settings.base_url:
@@ -1038,7 +1043,7 @@ class GeminiProvider(Provider):
             from google import genai
             from google.genai import errors, types
         except ImportError as exc:
-            raise ProviderError(t("provider.package_missing", package="google-genai", extra="gemini")) from exc
+            raise ProviderPackageMissing(t("provider.package_missing", package="google-genai", extra="gemini")) from exc
         self._types, self._errors, self._base_url = types, errors, settings.base_url
         http: Dict[str, Any] = {"timeout": int((settings.timeout or DEFAULT_TIMEOUT) * 1000)}  # milisaniye
         if settings.base_url:

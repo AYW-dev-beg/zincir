@@ -140,7 +140,7 @@ class EvalReport:
     @staticmethod
     def load_jsonl(path: str | Path) -> list[dict[str, Any]]:
         """Kaydedilmiş bir raporun satırları (compare için)."""
-        return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+        return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").split("\n") if line.strip()]
 
     def compare(self, baseline: EvalReport | Sequence[dict[str, Any]]) -> list[str]:
         """Önceki çalıştırmada geçip şimdi kalan vaka kimlikleri (gerilemeler)."""
@@ -279,7 +279,7 @@ def run_eval(
 def load_cases(path: str | Path) -> list[Case]:
     """JSONL: her satır {"id", "input", "expected", "contains": [...], "not_contains": [...], "metadata": {...}}."""
     cases = []
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
+    for line in Path(path).read_text(encoding="utf-8-sig").split("\n"):  # -sig: Not Defteri BOM ekleyebilir
         if not line.strip():
             continue
         row = json.loads(line)

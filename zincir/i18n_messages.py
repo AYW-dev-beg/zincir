@@ -1028,6 +1028,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         'en': 'RAG document file not found: {path}',
         'tr': 'RAG belge dosyası yok: {path}',
     },
+    'kb.file_failed': {
+        'en': 'File could not be read, skipped: {path} ({error})',
+        'tr': 'Dosya okunamadı, atlandı: {path} ({error})',
+    },
     'rag.list_missing': {
         'en': 'RAG file listed in {list} not found: {path}',
         'tr': '{list} içinde listelenen RAG dosyası bulunamadı: {path}',

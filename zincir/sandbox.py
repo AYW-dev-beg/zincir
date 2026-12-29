@@ -31,6 +31,8 @@ except (ImportError, ValueError, OSError):
 
 
 def baslat():
+    for akis in (sys.stdout, sys.stderr):  # Windows'ta yerel kodlama (cp1254) emoji ve bazı harfleri yazamaz
+        akis.reconfigure(encoding="utf-8", errors="replace")
     payload = json.loads(sys.stdin.read())
     hedef_kod = payload["code"]
     mod = payload.get("mode", "files")
@@ -402,7 +404,8 @@ def run_sandboxed(
             })
             result = subprocess.run(
                 [python_exec, "-I", "-c", SANDBOX_RUNNER_CODE],
-                input=payload, capture_output=True, text=True, timeout=timeout_seconds, cwd=workdir, env=child_env,
+                input=payload, capture_output=True, encoding="utf-8", errors="replace",
+                timeout=timeout_seconds, cwd=workdir, env=child_env,
             )
             if result.returncode != 0:
                 return {"success": False, "files": [], "output": (result.stderr or result.stdout)[:50_000].strip()}

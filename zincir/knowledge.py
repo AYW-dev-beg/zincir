@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Sequence
@@ -79,6 +80,7 @@ class AddReport:
     skipped: list[str] = field(default_factory=list)  # değişmediği için atlananlar
     removed: list[str] = field(default_factory=list)  # sync_files: listede artık olmadığı için silinenler
     missing: list[str] = field(default_factory=list)  # sync_files: bulunamayan yollar
+    failed: dict[str, str] = field(default_factory=dict)  # okunamadığı için atlanan dosya -> hata
     chunks: int = 0  # gömülen yeni parça sayısı
 
 
@@ -194,28 +196,47 @@ class KnowledgeBase:
 
     def add_files(self, paths: str | os.PathLike | Sequence[str | os.PathLike],
                   patterns: Sequence[str] = DEFAULT_PATTERNS, recursive: bool = True) -> AddReport:
+        """Dosya ve klasörleri ekler. Klasördeki okunamayan dosya atlanır: uyarı (warnings) verilir ve report.failed'a
+        yazılır. Adı açıkça verilen dosya okunamazsa hata yükselir."""
         items = [paths] if isinstance(paths, (str, os.PathLike)) else list(paths)
         docs: list[Document] = []
+        failed: dict[str, str] = {}
+
+        def skip(file: Path, err: Exception) -> None:
+            failed[str(file)] = f"{type(err).__name__}: {err}"
+
         for item in items:
-            docs.extend(load_path(item, patterns=patterns, recursive=recursive))
-        return self.add_documents(docs)
+            docs.extend(load_path(item, patterns=patterns, recursive=recursive,
+                                  on_error=skip if os.path.isdir(item) else None))
+        report = self.add_documents(docs)
+        report.failed = failed
+        for path, error in failed.items():
+            warnings.warn(t("kb.file_failed", path=path, error=error), stacklevel=2)
+        return report
 
     def sync_files(self, paths: Sequence[str | os.PathLike], patterns: Sequence[str] = DEFAULT_PATTERNS,
                    recursive: bool = True) -> AddReport:
         """Bilgi bankasını tam olarak bu dosya/klasörlere eşitler: yeni ve değişen dosyalar gömülür, değişmeyenler
-        atlanır, listede artık olmayan dosyaların belgeleri silinir. Bulunamayan yollar report.missing'e yazılır."""
+        atlanır, listede artık olmayan dosyaların belgeleri silinir. Bulunamayan yollar report.missing'e, okunamayan dosyalar report.failed'a
+        yazılır; okunamayan dosyanın daha önce gömülmüş hâli silinmez."""
         docs: list[Document] = []
         missing: list[str] = []
+        failed: dict[str, str] = {}
+
+        def skip(file: Path, err: Exception) -> None:
+            failed[str(file)] = f"{type(err).__name__}: {err}"
+
         for item in paths:
             try:
-                docs.extend(load_path(item, patterns=patterns, recursive=recursive))
+                docs.extend(load_path(item, patterns=patterns, recursive=recursive, on_error=skip))
             except FileNotFoundError:
                 missing.append(str(item))
         report = self.add_documents(docs)
-        report.missing = missing
+        report.missing, report.failed = missing, failed
         keep = {d.id for d in docs}
         with self._lock:
-            stale = [doc_id for doc_id in self._docs if doc_id not in keep]
+            stale = [doc_id for doc_id, known in self._docs.items()
+                     if doc_id not in keep and known["metadata"].get("source") not in failed]
         for doc_id in stale:
             if self.remove(doc_id):
                 report.removed.append(doc_id)
@@ -341,7 +362,7 @@ def read_doc_list(list_path: str) -> list[str]:
     klasörüne göre çözülür."""
     base = os.path.dirname(os.path.abspath(list_path))
     paths = []
-    with open(list_path, encoding="utf-8") as fh:
+    with open(list_path, encoding="utf-8-sig") as fh:  # -sig: Not Defteri BOM ekleyebilir
         for line in fh:
             entry = line.strip()
             if not entry or entry.startswith("#"):
@@ -387,6 +408,8 @@ def kb_from_list_file(cfg: Config, report=None) -> KnowledgeBase:
     if report is not None:
         for path in synced.missing:
             report("warn", t("rag.list_missing", path=path, list=list_path))
+        for path, error in synced.failed.items():
+            report("warn", t("kb.file_failed", path=path, error=error))
     if kb_dir and (synced.added or synced.updated or synced.removed):
         kb.save(kb_dir)
     return kb

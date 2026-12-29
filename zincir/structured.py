@@ -79,8 +79,6 @@ def extract_json(text: str) -> str:
     fenced = _FENCE.search(text)
     if fenced:
         return fenced.group(1).strip()
-    if text[:1] in "{[":
-        return text
     starts = [i for i in (text.find("{"), text.find("[")) if i != -1]
     if not starts:
         return text

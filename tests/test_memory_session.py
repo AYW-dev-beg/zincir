@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from zincir import list_sessions, open_session, send
 from zincir.providers import Usage
 from zincir.settings import ThinkingOptions
@@ -64,3 +66,12 @@ def test_no_recording_leaves_no_files(make_session, tmp_path):
     s = make_session("a")
     send(s, "x", use_rag=False)
     assert not (tmp_path / "data").exists()
+
+
+@pytest.mark.parametrize("mark", ["\u2028", "\u2029", "\x85"])
+def test_line_separator_in_message_survives_resume(make_session, fake, mark):
+    s = make_session(f"cevap{mark}devam", record=True)
+    send(s, f"soru{mark}devam", use_rag=False)
+    again = open_session(s.assistant.session_info()["id"], "fake", "fake-model")
+    texts = [m.text for m in again.assistant.memory.total_history]
+    assert f"soru{mark}devam" in texts and f"cevap{mark}devam" in texts

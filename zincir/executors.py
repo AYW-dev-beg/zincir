@@ -131,7 +131,7 @@ class DockerExecutor:
         path = self.docker_path()
         if not path:
             raise RuntimeError(t("docker.missing", docker=self.docker))
-        probe = subprocess.run([path, "image", "inspect", self.image], capture_output=True, text=True, timeout=30)
+        probe = subprocess.run([path, "image", "inspect", self.image], capture_output=True, timeout=30)
         if probe.returncode != 0:
             raise RuntimeError(t("docker.no_image", image=self.image))
 
@@ -163,6 +163,7 @@ class DockerExecutor:
             "-e", "PYTHONPATH=/opt/zincir",
             "-e", "PYTHONDONTWRITEBYTECODE=1",
             "-e", "PYTHONUNBUFFERED=1",
+            "-e", "PYTHONIOENCODING=utf-8",
             "-e", "HOME=/tmp",
             "-e", f"ZINCIR_LANG={current_language()}",
         ]
@@ -191,7 +192,8 @@ class DockerExecutor:
             before = _copy_inputs(input_files, workdir)
             try:
                 proc = subprocess.run(
-                    self.command(workdir, name), input=code, capture_output=True, text=True, timeout=timeout,
+                    self.command(workdir, name), input=code, capture_output=True, timeout=timeout,
+                    encoding="utf-8", errors="replace",  # Windows'un yerel kodlaması (cp1254) değil: container UTF-8 okur
                 )
             except subprocess.TimeoutExpired:
                 subprocess.run([path, "kill", name], capture_output=True, timeout=30)
