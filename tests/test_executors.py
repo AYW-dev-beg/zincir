@@ -199,3 +199,12 @@ def test_prelude_works_without_bytecode_cache(tmp_path, monkeypatch):
     monkeypatch.setattr(sandbox, "__file__", str(tmp_path / "sandbox.py"))
     result = LocalExecutor().run("print(2 + 2)", prelude="from code_helpers import *")
     assert result.success and result.output.strip() == "4"
+
+
+def test_output_encoding_does_not_depend_on_system(fake_docker):
+    """Windows'ta yerel kodlama cp1254: Türkçe harf container'da bozulur, emoji yerelde hata verirdi."""
+    assert LocalExecutor().run("print('ığş 🎉')").output == "ığş 🎉"
+    fake = fake_docker()
+    DockerExecutor().run("print('ığş 🎉')")
+    cmd, kwargs = fake.calls[0]
+    assert kwargs["encoding"] == "utf-8" and "PYTHONIOENCODING=utf-8" in cmd

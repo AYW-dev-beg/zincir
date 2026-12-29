@@ -10,7 +10,7 @@ from zincir import new_session, send
 from zincir import vectorstores
 from zincir.documents import Chunk, Document, LineChunker, RecursiveChunker, load_file, load_path
 from zincir.embeddings import GeminiEmbedder, OllamaEmbedder, OpenAIEmbedder
-from zincir.knowledge import KnowledgeBase, RetrievedChunk
+from zincir.knowledge import KnowledgeBase, RetrievedChunk, read_doc_list
 from zincir.testing import HashEmbedder
 from zincir.vectorstores import InMemoryVectorStore
 
@@ -321,3 +321,44 @@ def test_list_file_embedder_from_config(monkeypatch, tmp_path):
     assert build(embedder="gemini", embed_model="ozel").embedder.name == "gemini:ozel"
     with pytest.raises(ValueError, match="uzay"):
         build(embedder="uzay")
+
+
+# ── bozuk ya da alışılmadık dosyalar ──
+def test_line_separator_in_text_survives_save(tmp_path):
+    kb = KnowledgeBase(HashEmbedder())
+    kb.add_texts(["iade\u2028süresi"])
+    kb.save(tmp_path / "kb")
+    assert KnowledgeBase.load(tmp_path / "kb", HashEmbedder()).retrieve("iade")[0].text == "iade\u2028süresi"
+
+
+def test_single_column_and_empty_csv(tmp_path):
+    (tmp_path / "a.csv").write_text("isim\nAli\nVeli\n", encoding="utf-8")
+    (tmp_path / "b.csv").write_text("", encoding="utf-8")
+    assert load_file(tmp_path / "a.csv")[0].text == "isim: Ali\nisim: Veli"
+    assert load_file(tmp_path / "b.csv") == []
+
+
+def test_unreadable_file_does_not_stop_the_folder(tmp_path):
+    (tmp_path / "iyi.md").write_text("iade 14 gün", encoding="utf-8")
+    (tmp_path / "bozuk.json").write_text("{bozuk", encoding="utf-8")
+    kb = KnowledgeBase(HashEmbedder())
+    with pytest.warns(UserWarning, match="bozuk.json"):
+        report = kb.add_files(tmp_path)
+    assert len(report.added) == 1 and list(report.failed) == [str(tmp_path / "bozuk.json")]
+    with pytest.raises(ValueError):  # adı açıkça verilen dosya: hata gizlenmez
+        kb.add_files(tmp_path / "bozuk.json")
+
+
+def test_sync_keeps_embedded_version_of_unreadable_file(tmp_path):
+    path = tmp_path / "a.json"
+    path.write_text('{"iade": "14 gün"}', encoding="utf-8")
+    kb = KnowledgeBase(HashEmbedder())
+    kb.sync_files([tmp_path])
+    path.write_text("{yarım", encoding="utf-8")
+    report = kb.sync_files([tmp_path])
+    assert list(report.failed) == [str(path)] and not report.removed and len(kb) == 1
+
+
+def test_list_file_with_bom(tmp_path):
+    (tmp_path / "liste.txt").write_text("\ufeffa.md\n", encoding="utf-8")
+    assert read_doc_list(str(tmp_path / "liste.txt")) == [str(tmp_path / "a.md")]

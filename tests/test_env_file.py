@@ -8,6 +8,7 @@ import pytest
 
 from zincir import __main__ as entry
 from zincir import new_session
+from zincir.providers import ProviderError
 
 ENV = '''\ufeff# yorum
 GEMINI_API_KEY = "g-1#a"   # not
@@ -52,3 +53,15 @@ def test_command_reads_it_and_shows_only_names(env_file, monkeypatch, capsys):
 def test_library_does_not_read_it(env_file):
     with pytest.raises(ValueError, match="GEMINI_API_KEY"):
         new_session("gemini", "m")
+
+
+def test_missing_package_is_one_line(env_file, monkeypatch):
+    """Paketi kurulu olmayan sağlayıcı: terminal traceback değil, kurulum komutunu gösterir."""
+    monkeypatch.setitem(sys.modules, "openai", None)
+    monkeypatch.setattr(entry, "chat", lambda tools=None: new_session("openai", "m", api_key="paketsiz"))
+    monkeypatch.setattr(sys, "argv", ["zincir"])
+    with pytest.raises(SystemExit) as stopped:
+        entry.main()
+    assert "pip install zincir[openai]" in str(stopped.value)
+    with pytest.raises(ProviderError):  # tür korunur
+        new_session("openai", "m", api_key="paketsiz")

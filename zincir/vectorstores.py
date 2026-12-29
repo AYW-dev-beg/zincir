@@ -107,7 +107,7 @@ class InMemoryVectorStore:
     def load(cls, directory: str | os.PathLike) -> InMemoryVectorStore:
         path = Path(directory)
         chunks = [Chunk.from_dict(json.loads(line))
-                  for line in (path / "chunks.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+                  for line in (path / "chunks.jsonl").read_text(encoding="utf-8").split("\n") if line.strip()]
         if (path / "vectors.npy").exists():
             np = _numpy()
             if np is None:

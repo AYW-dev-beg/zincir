@@ -91,7 +91,7 @@ def _read_jsonl(path: Path) -> list[dict]:
     if not path.exists():
         return []
     events = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").split("\n"):  # splitlines değil: metindeki U+2028 satırı bölerdi
         line = line.strip()
         if not line:
             continue

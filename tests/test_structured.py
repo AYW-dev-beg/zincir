@@ -96,6 +96,8 @@ def test_extract_json():
     assert extract_json('İşte sonuç: {"a": "} değil", "b": [1, {"c": 2}]} umarım işe yarar') == \
         '{"a": "} değil", "b": [1, {"c": 2}]}'
     assert extract_json("[1, 2]") == "[1, 2]"
+    assert extract_json('{"a": 1}\n\nUmarım işe yarar.') == '{"a": 1}'  # sondaki açıklama onarım çağrısına yol açmasın
+    assert extract_json('{"a": 1') == '{"a": 1'
 
 
 def test_plain_type_and_dict_schemas():

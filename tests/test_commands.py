@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from zincir import send
 from zincir.commands import looks_like_command
+from zincir.i18n import t
 
 
 def test_model_command(make_session, fake):
@@ -78,3 +79,13 @@ def test_model_output_as_input_does_not_run_commands(make_session, fake):
     assert second.ok and second.kind == "chat" and second.text == "tamam"
     assert fake.calls[-1].messages[-1].text == "/clear"
     assert "soru" in [m.text for m in s.assistant.memory.messages_history]
+
+
+def test_status_sees_key_from_environment(monkeypatch, make_session):
+    s = make_session()
+    s.cfg.set("provider.name", "anthropic")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    without = send(s, "/status", allow_commands=True).text
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-gizli")
+    with_key = send(s, "/status", allow_commands=True).text
+    assert t("cmd.key_missing", "tr") in without and t("cmd.key_present", "tr") in with_key and "sk-gizli" not in with_key

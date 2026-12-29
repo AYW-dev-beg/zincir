@@ -102,3 +102,8 @@ def test_load_cases(tmp_path):
     [case] = load_cases(path)
     assert case.id == "x" and [c.__name__ for c in case.checks] == ["contains", "not_contains"]
     assert isinstance(case.checks[0](case, type("R", (), {"text": "a"})()), CheckOutcome)
+
+
+def test_load_cases_with_bom(tmp_path):
+    (tmp_path / "v.jsonl").write_text('\ufeff{"input": "a\u2028b"}\n', encoding="utf-8")
+    assert [c.input for c in load_cases(tmp_path / "v.jsonl")] == ["a\u2028b"]

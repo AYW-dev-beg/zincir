@@ -277,6 +277,7 @@ r = s.send("Teşekkürler", use_rag=False)           # bu turda arama yapma
 Kod yazmadan: `data/load_files_to_rag.txt` dosyasına satır satır dosya ya da klasör yolu yazın; `knowledge`
 verilmeyen oturumlar bunu kullanır. Gömme modeli `rag={"embedder": "openai"}` ile seçilir (varsayılan `ollama`).
 Bulut gömücüler belge metinlerini o sağlayıcıya gönderir.
+Klasördeki okunamayan dosya (ör. bozuk JSON) uyarıyla atlanır; listesi `add_files` sonucunun `failed` alanındadır.
 
 ### Canlı akış
 

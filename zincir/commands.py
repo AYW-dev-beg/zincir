@@ -130,7 +130,7 @@ def _key_status(session: ChatSession) -> str:
     provider = session.cfg.provider.name.lower()
     if not session.assistant.provider_needs_key(provider):
         return t("cmd.key_not_needed")
-    return t("cmd.key_present") if session.cfg.provider.api_keys.get(provider) else t("cmd.key_missing")
+    return t("cmd.key_present") if session.assistant.provider_has_key(provider) else t("cmd.key_missing")
 
 
 _CONFIG_VIEW = (
