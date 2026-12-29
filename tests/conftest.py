@@ -5,9 +5,11 @@ bilerek değişecek davranışlar (Türkçe metrik anahtarları, kütüphaneden 
 """
 from __future__ import annotations
 
+import shutil
+
 import pytest
 
-from zincir import new_session
+from zincir import new_session, ollama_server
 from zincir.testing import FakeProvider, use_fake_provider
 
 
@@ -17,6 +19,12 @@ def _isolated_cwd(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ZINCIR_LANG", "tr")  # testlerin çoğu Türkçe mesajlara bakar; İngilizce: test_i18n.py
     yield tmp_path
+
+
+@pytest.fixture(autouse=True)
+def _no_real_ollama(tmp_path, monkeypatch):
+    """Bilgisayarda kurulu gerçek Ollama testte başlatılmaz; yalnızca testin tmp_path/bin'e koyduğu sahte program bulunur."""
+    monkeypatch.setattr(ollama_server, "_find_program", lambda: shutil.which("ollama", path=str(tmp_path / "bin")))
 
 
 @pytest.fixture
