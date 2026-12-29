@@ -506,6 +506,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         'en': 'Active model: {model}',
         'tr': 'Aktif model: {model}',
     },
+    'cmd.model_prompt': {
+        'en': 'Model name: ',
+        'tr': 'Model adı: ',
+    },
     'cmd.model_unchanged': {
         'en': 'Model not changed. Current model: {model}',
         'tr': 'Model değiştirilmedi. Mevcut model: {model}',

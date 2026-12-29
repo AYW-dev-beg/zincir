@@ -89,3 +89,13 @@ def test_status_sees_key_from_environment(monkeypatch, make_session):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-gizli")
     with_key = send(s, "/status", allow_commands=True).text
     assert t("cmd.key_missing", "tr") in without and t("cmd.key_present", "tr") in with_key and "sk-gizli" not in with_key
+
+
+def test_model_prompt_follows_language(monkeypatch, make_session):
+    asked = []
+    monkeypatch.setattr("builtins.input", lambda text="": asked.append(text) or "yeni-model")
+    for language in ("tr", "en"):
+        s = make_session(language=language)
+        s.interactive = True
+        assert send(s, "/model", allow_commands=True).ok and s.model == "yeni-model"
+    assert asked == [t("cmd.model_prompt", "tr"), t("cmd.model_prompt", "en")]

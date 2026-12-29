@@ -43,7 +43,7 @@ def handle_model_command(session: ChatSession, args: list[str]) -> str:
         raw_name = ""
     else:
         try:
-            raw_name = input("Model Name?\n  ").strip()
+            raw_name = input(t("cmd.model_prompt")).strip()
         except EOFError:
             raw_name = ""
 

@@ -4,6 +4,12 @@ Geliştiriciler için iş akışı odaklı LLM kütüphanesi (Python 3.10+, Apac
 `main.py`'de yazar; oturum, hafıza, sağlayıcı farkları, araçlar ve maliyet kütüphanededir.
 Kullanım ve dosya düzeni: `README.md`. Güvenlik: `SECURITY.md`.
 
+## Repo ve yayın
+
+- Bu repo geliştirme reposudur (`zincir-dev`); yayın `zincir` reposundan ve PyPI'dan elle yapılır. README ve
+  `pyproject.toml` bağlantıları bilerek `zincir`'e gider.
+- `main`'e doğrudan yazma: dal + PR aç. Sürümü yalnızca istenince artır.
+
 ## Komutlar
 
 ```bash
@@ -25,14 +31,15 @@ Sağlayıcı paketleri kurulu değilse ilgili testler atlanır. Sağlayıcı kod
 
 ## Mimari
 
-Katmanlar: `api` / `aio` / `cli` / `ui` -> `session` -> `engine` -> özellik dosyaları -> çekirdek.
+Katmanlar: `api` / `cli` -> `session` -> `engine` -> özellik dosyaları -> çekirdek. `aio` ve `ui`, `session`'a `api`
+üzerinden gider; `ui` ayrıca `engine` ve `tool_runner`'ı kullanır.
 
 - Bir özellik = bir dosya. `engine.py` yalnızca sırayla çağırır; iş mantığı özellik dosyasına yazılır.
 - Özellik dosyaları birbirini, `engine`'i ya da `session`'ı import etmez. Çekirdeği herkes import edebilir.
 - Alt modülü yalnızca sahibi import eder (ör. `sandbox` <- `code_runner`, `executors`).
 - Kesin liste `tests/test_architecture.py`'dedir. Yeni dosyanın katmanını oraya yaz; testi geçirmek için kuralı gevşetme.
-- Her şey değiştirilebilir olmak zorunda değil. Takılabilir parçalar `interfaces.py`'dedir; normalizasyon, maliyet ve
-  metrikler sabittir.
+- Her şey değiştirilebilir olmak zorunda değil. Takılabilir parçalar `interfaces.py`'dedir (sağlayıcı hariç: `providers.py`,
+  `register_provider`); normalizasyon, maliyet ve metrikler sabittir.
 
 ## Ne nereye yazılır
 
@@ -53,11 +60,14 @@ Yer tutucular (`{ad}`) iki dilde aynı olmalı; testler denetler.
 - Çekirdeğin zorunlu bağımlılığı yok. Yeni paket gerekiyorsa `pyproject.toml`'da ekstra grup olur ve kullanıldığı yerde
   import edilir.
 - `send` model, ağ ve şema hatasında istisna fırlatmaz; `TurnResult` döner. Karar metne değil `error_kind`'a göre verilir.
-- Kütüphane yüzeyinde `print`/`input` yok; bunlar terminal tarafına aittir (`cli`, `console`, etkileşimli komutlar).
+- Kütüphane yüzeyinde `print`/`input` yok; bunlar terminal tarafına aittir (`cli`, `console`, etkileşimli komutlar,
+  `__main__`, `ui` ve `trace_log`'un terminal çıktısı, `api.prompt()`).
 - Araçlar yalnızca adı ya da işlevi verilince modele tanıtılır. Güvenilmeyen turda `approve` yoksa hiç çalışmaz.
 - Kod çalıştırma varsayılan olarak kapalı. `LocalExecutor` güvenlik sınırı değildir, öyleymiş gibi yazma.
 - "untrusted" işaretini taşıyan mesaj `meta`'sını koru.
 - `ui` yalnızca 127.0.0.1'i dinler, dışarıdan hiçbir şey yüklemez, API anahtarını sayfaya göndermez.
+- Metin dosyalarında ve alt süreçlerde kodlamayı açıkça UTF-8 ver (Windows'ta varsayılan cp1254 olabilir). JSONL'i
+  `splitlines()` ile değil `split("\n")` ile böl: metindeki U+2028 satırı bozar.
 
 ## Yazım
 
