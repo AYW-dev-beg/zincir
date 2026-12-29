@@ -4,7 +4,7 @@
 
     fake = FakeProvider(["ilk cevap", "ikinci cevap"])
     with use_fake_provider(fake):
-        s = new_session(provider="fake", model_name="fake-model")
+        s = new_session(provider="fake", model="fake-model")
         assert send(s, "selam", use_rag=False).text == "ilk cevap"
     assert fake.calls[0].messages[-1].text == "selam"
 """
