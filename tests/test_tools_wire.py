@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import base64
 import json
+import itertools
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from types import SimpleNamespace
 
 import pytest
 
@@ -46,6 +48,14 @@ def server():
     httpd.shutdown()
 
 
+@pytest.fixture
+def tick(monkeypatch):
+    """Her okunuşta bir saniye ilerleyen saat: üretimin başlangıcı görülmediyse eval_sec 0 kalır."""
+    clock = itertools.count()
+    monkeypatch.setattr(providers, "time", SimpleNamespace(perf_counter=lambda: float(next(clock)), time=lambda: 0.0,
+                                                           sleep=lambda seconds: None))
+
+
 def sse(*items, named=False):
     return "".join((f"event: {i['type']}\n" if named else "") + f"data: {json.dumps(i)}\n\n" for i in items)
 
@@ -73,12 +83,12 @@ def _openai_replies(reasoning=None):
     return [sse(*first), sse(chunk({"role": "assistant", "content": "Al."}), chunk({}, "stop"), usage)]
 
 
-def test_openai(server):
+def test_openai(server, tick):
     pytest.importorskip("openai")
     server.replies = _openai_replies()
     r = new_session("openai", "gpt-5-mini", api_key="x", base_url=server.url).send("?", tools=[hava], use_rag=False)
     check(r)
-    assert r.usage.prompt_tokens == 20
+    assert r.usage.prompt_tokens == 20 and r.usage.eval_sec == 2.0  # araç çağrısının üretimi de ölçülür
     (_, first), (_, second) = server.requests
     assert first["tools"][0]["function"]["parameters"]["required"] == ["sehir"]
     assistant, one, two = second["messages"][-3:]
@@ -98,7 +108,7 @@ def test_deepseek_returns_reasoning(server):
     assert server.requests[2][1]["thinking"] == {"type": "disabled"} == server.requests[3][1]["thinking"]
 
 
-def test_anthropic(server):
+def test_anthropic(server, tick):
     pytest.importorskip("anthropic")
 
     def message(*blocks, stop):
@@ -122,7 +132,9 @@ def test_anthropic(server):
         message(({"type": "text", "text": ""}, [{"type": "text_delta", "text": "Al."}]), stop="end_turn"),
     ]
     s = new_session("anthropic", "claude-opus-5-6", api_key="x", base_url=server.url, think=True)
-    check(s.send("?", tools=[hava], use_rag=False))
+    r = s.send("?", tools=[hava], use_rag=False)
+    check(r)
+    assert r.usage.eval_sec == 2.0
     (_, first), (_, second) = server.requests
     assert first["tools"][0]["input_schema"]["properties"] == {"sehir": {"type": "string"}}
     assistant, result = second["messages"][-2:]
@@ -132,7 +144,7 @@ def test_anthropic(server):
     assert result["role"] == "user" and result["content"][0]["tool_use_id"] == "t1" and not result["content"][0]["is_error"]
 
 
-def test_gemini(server):
+def test_gemini(server, tick):
     pytest.importorskip("google.genai")
     signature = base64.b64encode(b"imza").decode()
     meta = {"promptTokenCount": 10, "candidatesTokenCount": 5}
@@ -145,13 +157,43 @@ def test_gemini(server):
     s = new_session("gemini", "gemini-3-pro", api_key="x", base_url=server.url)
     r = s.send("?", tools=[hava], use_rag=False)
     check(r)
-    assert len(r.tool_runs) == 2
+    assert len(r.tool_runs) == 2 and r.usage.eval_sec == 2.0
     (_, first), (_, second) = server.requests
     assert first["tools"][0]["functionDeclarations"][0]["name"] == "hava"
     model, results = second["contents"][-2:]
     assert model["parts"][0]["thoughtSignature"] == signature and "thoughtSignature" not in model["parts"][1]
     assert "id" not in model["parts"][0]["functionCall"]  # kendi ürettiğimiz kimlik gönderilmez
     assert [p["functionResponse"]["response"]["result"] for p in results["parts"]] == ["Ankara: yağmurlu"] * 2
+
+
+def test_anthropic_hidden_thinking_counts_as_generation(server, monkeypatch):
+    """Düşünme bloğu metinsiz başlar: süre ilk metinden değil bloğun başından ölçülür, yoksa hız şişer."""
+    pytest.importorskip("anthropic")
+    now = [0.0]
+    monkeypatch.setattr(providers, "time", SimpleNamespace(perf_counter=lambda: now[0]))
+
+    def event(type, **fields):
+        return SimpleNamespace(type=type, **fields)
+
+    class Stream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args): ...
+
+        def __iter__(self):
+            for at, item in [
+                (1.0, event("content_block_start")),
+                (4.0, event("content_block_delta", delta=SimpleNamespace(type="text_delta", text="Al."))),
+                (5.0, event("message_delta", usage=SimpleNamespace(output_tokens=400))),
+            ]:
+                now[0] = at
+                yield item
+
+    provider = new_session("anthropic", "claude-haiku-5-5", api_key="x", base_url=server.url).assistant.provider
+    monkeypatch.setattr(provider, "_sdk", SimpleNamespace(messages=SimpleNamespace(stream=lambda **kw: Stream())))
+    usage = [e.usage for e in provider.stream("claude-haiku-5-5", [{"role": "user", "content": "?"}]) if e.usage][-1]
+    assert (usage.prompt_sec, usage.eval_sec, usage.generation_tokens) == (1.0, 4.0, 400)
 
 
 def test_ollama(server, monkeypatch):

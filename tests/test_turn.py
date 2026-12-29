@@ -82,6 +82,31 @@ def test_metrics_are_typed(make_session):
     assert second.to_dict()["unpriced_turns"] == 2
 
 
+def test_speed_ignores_calls_too_short_to_time():
+    from zincir.metrics import MetricsTracker, ModelCall
+    from zincir.providers import Usage
+
+    def speed(*usages):
+        return MetricsTracker().record([ModelCall("answer", u, None) for u in usages]).tokens_per_sec
+
+    short, timed = Usage(generation_tokens=25, eval_sec=0.0004), Usage(generation_tokens=100, eval_sec=0.5)
+    assert speed(timed) == speed(short, timed) == 200.0  # ölçülemeyen çağrının token'ı hıza katılmaz
+    assert speed(short) == speed(None) == speed() == 0.0
+
+
+def test_turn_line_shows_speed_only_when_measured(make_session, capsys):
+    from zincir.providers import Usage
+
+    s = make_session(Reply("a", usage=Usage(generation_tokens=25, eval_sec=0.0004)),
+                     Reply("b", usage=Usage(generation_tokens=100, eval_sec=0.5)))
+    lines = []
+    s.assistant.reporter = lambda level, message: lines.append(message) if level == "report" else None
+    for _ in range(2):
+        send(s, "x", use_rag=False, stream_output=True)
+    assert "Toplam Süre" in lines[0] and "Üretim Hızı" not in lines[0]
+    assert "Üretim Hızı: 200.0 token/s" in lines[1]
+
+
 def test_cost_uses_price_table(make_session):
     s = make_session("x")
     s.cfg.provider.prices["fake"] = {"fake-model": {"input": 1.0, "output": 2.0}}
@@ -189,6 +214,18 @@ def test_missing_rag_file_is_silent(make_session, fake):
     r = send(s, "soru")  # use_rag=True; eski motorun belge dosyası yok -> RAG kapalı, uyarı yok
     assert r.ok and not any("RAG" in w for w in r.warnings)
     assert fake.calls[0].messages[-1].text == "soru"
+
+
+@pytest.mark.parametrize("log", [False, True])
+def test_rag_off_line_needs_log_setting(fake, log):
+    from zincir.session import ChatSession
+    from zincir.settings import make_config
+
+    seen = []
+    s = ChatSession.create(provider="fake", model="fake-model", config=make_config(log=log),
+                           reporter=lambda level, message: seen.append((level, message)))
+    s.engine.hybrid_search("soru", top_k=1)
+    assert any(level == "log" and "RAG kapalı" in message for level, message in seen) is log
 
 
 def test_file_based_rag_embeds_listed_files(make_session, fake, tmp_path, monkeypatch):

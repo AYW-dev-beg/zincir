@@ -453,6 +453,7 @@ class BaseEngine:
             self._emit(
                 "report",
                 t("report.turn_line", m=metrics, cost=f"{metrics.session_cost:.6f}",
+                  speed=t("report.speed", value=metrics.tokens_per_sec) if metrics.tokens_per_sec else "",
                   unpriced=unpriced_note(metrics)),
             )
 

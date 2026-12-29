@@ -118,6 +118,8 @@ class ChatSession:
 
     def _report(self, level: str, message: str) -> None:
         """Oturum içi raporlama: reporter'a iletir; tur sürerken uyarıları o turun sonucuna da ekler."""
+        if level == "log" and not self.cfg.log:
+            return
         if level in ("warn", "error") and self._turn_warnings is not None:
             self._turn_warnings.append(message)
         self.reporter(level, message)

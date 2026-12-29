@@ -7,6 +7,8 @@ from typing import Any, Iterable, Sequence
 
 from .i18n import t
 
+_MIN_EVAL_SEC = 0.1  # daha kısa üretimde cevap tek seferde gelmiştir: süre ağ tamponunu ölçer, hızı değil
+
 
 @dataclass(frozen=True)
 class ModelCall:
@@ -31,6 +33,7 @@ class Metrics:
     özetleme ve (send_all/batch) önceki başarısız denemeler.
     turn_cost    : çağrılardan birinin bile fiyatı bilinmiyorsa None (eksik tutar tam sanılmasın).
     session_cost : fiyatı bilinen çağrıların toplamı; bilinmeyen çağrı içeren turlar unpriced_turns'te sayılır.
+    tokens_per_sec : üretim süresi ölçülebilen çağrıların hızı; hiçbiri ölçülemediyse (çok kısa cevap) 0.
     estimated    : en az bir çağrının token sayısını sağlayıcı bildirmedi (tahmin edildi ya da sayılamadı).
     """
     prompt_tokens: int = 0
@@ -74,11 +77,6 @@ class MetricsTracker:
         total_sec = round(usage.total_sec, 2) if had_usage else 0.0
         load_sec = round(usage.load_sec, 2) if had_usage else 0.0
         prompt_sec = round(usage.prompt_sec, 2) if had_usage else 0.0
-        eval_duration_sec = usage.eval_sec if had_usage else 0.0
-
-        tokens_per_sec = 0.0
-        if eval_duration_sec > 0 and generation_tokens > 0:
-            tokens_per_sec = round(generation_tokens / eval_duration_sec, 2)
 
         ttft_sec = round(load_sec + prompt_sec, 3)
 
@@ -96,7 +94,7 @@ class MetricsTracker:
             total_sec=total_sec,
             load_sec=load_sec,
             prompt_sec=prompt_sec,
-            tokens_per_sec=tokens_per_sec,
+            tokens_per_sec=_speed(calls),
             time_to_first_token=ttft_sec,
             turn_cost=turn_cost,
             session_prompt_tokens=self.total_session_prompt_tokens,
@@ -106,6 +104,12 @@ class MetricsTracker:
             unpriced_turns=self.unpriced_turns,
             estimated=any(_is_estimated(call.usage) for call in calls),
         )
+
+
+def _speed(calls: Iterable[ModelCall]) -> float:
+    """Üretim hızı (token/sn). Süresi ölçülemeyen çağrının token'ı da sayılmaz, yoksa hız şişer."""
+    timed = [call.usage for call in calls if call.usage is not None and call.usage.eval_sec >= _MIN_EVAL_SEC]
+    return round(sum(u.generation_tokens for u in timed) / sum(u.eval_sec for u in timed), 2) if timed else 0.0
 
 
 def _is_estimated(usage) -> bool:
