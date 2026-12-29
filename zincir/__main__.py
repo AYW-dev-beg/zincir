@@ -1,6 +1,7 @@
 """zincir (ya da python -m zincir) -> terminalde sohbet;  zincir --tools araclar.py --tools current_time -> araçlarla sohbet;
 zincir ui [--tools ...] [--port N] [--no-browser] -> tarayıcıda yerel deneme arayüzü;
 --context N (ikisinde de) -> Ollama bağlam penceresi; küçük değer daha az bellek kullanır;
+--local-only (ikisinde de) -> yalnızca bu cihazda çalışan modeller; buluta geçilemez;
 zincir trace DOSYA [N] -> izleme dosyasındaki son turlar.
 Sohbet ve ui, çalışılan klasördeki .env dosyasını okur; kütüphane (import zincir) hiçbir zaman okumaz."""
 import argparse
@@ -13,7 +14,7 @@ from .i18n import t
 
 # Başkasının klasöründe de çalıştırılabilir: adres (*_BASE_URL) gibi değişkenler alınmaz, yoksa oradaki bir .env
 # kullanıcının anahtarını başka bir sunucuya yönlendirebilirdi.
-_ENV_NAMES = re.compile(r"[A-Z][A-Z0-9_]*_API_KEY|ZINCIR_(PROVIDER|MODEL|LANG|NUM_CTX)")
+_ENV_NAMES = re.compile(r"[A-Z][A-Z0-9_]*_API_KEY|ZINCIR_(PROVIDER|MODEL|LANG|NUM_CTX|LOCAL_ONLY)")
 _ENV_LINE = re.compile(r"""\s*(?:export\s+)?(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|(.*?))\s*(?:(?:^|\s)#.*)?""")
 
 
@@ -51,6 +52,7 @@ def main() -> None:
                         help="built-in tool name or a file with @tool functions; repeatable")
     parser.add_argument("--context", type=int, metavar="N",
                         help="Ollama context window in tokens; smaller uses less memory, e.g. 4096 on a phone")
+    parser.add_argument("--local-only", action="store_true", help="only models running on this computer; cloud providers are refused")
     if ui:
         parser.add_argument("--port", type=int, default=8765, help="default: 8765; a free port is used if it is taken")
         parser.add_argument("--no-browser", action="store_true", help="only print the link")
@@ -60,6 +62,8 @@ def main() -> None:
         print(t("cli.env_loaded", names=", ".join(loaded)))
     if args.context:
         os.environ["ZINCIR_NUM_CTX"] = str(args.context)  # make_config okur
+    if args.local_only:
+        os.environ["ZINCIR_LOCAL_ONLY"] = "1"
     try:
         if ui:
             from .ui import run_ui

@@ -273,6 +273,7 @@ class Provider(ABC):
     think: bool veya ThinkingOptions (None = belirtilmedi, parametre gönderilmez); adaptör bilmediği kısmı yok sayar.
     """
     name: str = ""
+    local: bool = False  # register_provider ile eklenen sağlayıcı bu cihazda mı çalışıyor (cfg.local_only yalnızca True olana izin verir)
     can_disable_thinking: bool = False  # think=False ile düşünme gerçekten kapatılabiliyor mu (boş cevap kurtarma için)
 
     @abstractmethod
@@ -1293,6 +1294,7 @@ PROVIDER_FACTORIES: Dict[str, Callable[[ProviderSettings], Provider]] = {
         for name, spec in OPENAI_COMPAT_SPECS.items()
     },
 }
+_BUILTIN_FACTORIES = dict(PROVIDER_FACTORIES)
 _PROVIDER_CACHE: Dict[Any, Provider] = {}
 
 
@@ -1324,6 +1326,24 @@ def provider_needs_key(name: str) -> bool:
     if spec is not None:
         return spec.key_required
     return key in ("anthropic", "gemini")
+
+
+def runs_locally(cfg: Config, name: str, model: str = "", ask_server: bool = True) -> bool:
+    """İstek bu cihazda mı kalır (cfg.local_only ve arayüzün geçiş onayı buna bakar).
+
+    Hazır sağlayıcılarda adrese bakılır, SDK ve anahtar gerekmez. Ollama'nın bulut modelleri yerel sayılmaz; ask_server=True
+    bunu sunucuya sorar (gerekirse başlatır), ulaşılamazsa ConnectionError. Eklenen sağlayıcılarda Provider.local.
+    """
+    key = (name or "").strip().lower()
+    settings = provider_settings(cfg, key)
+    if key not in _BUILTIN_FACTORIES or PROVIDER_FACTORIES.get(key) is not _BUILTIN_FACTORIES[key]:
+        return bool(getattr(get_provider(key, settings), "local", False))
+    if key == "ollama":
+        host = settings.base_url
+        auto_start = settings.auto_start and ask_server
+        return ollama_server.with_auto_start(lambda: ollama_server.runs_here(host, model, ask_server), host, auto_start)
+    spec = OPENAI_COMPAT_SPECS.get(key)
+    return spec is not None and ollama_server.is_local_address(settings.base_url or spec.base_url)
 
 
 def get_provider(name: str, settings: Optional[ProviderSettings] = None) -> Provider:

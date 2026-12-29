@@ -285,6 +285,7 @@ class Config:
     stream: bool = True  # cevabı terminale akıt (CLI); kütüphane çağrıları (send) varsayılan olarak akıtmaz
     record: bool = False  # oturumu diske kaydet (/rec disk_on)
     trusted_input: bool = True  # kullanıcı girdisi güvenilir mi; web uygulamasında False (bkz. SECURITY.md)
+    local_only: bool = False  # model çağrıları yalnızca bu cihaza (ZINCIR_LOCAL_ONLY); sınırları: SECURITY.md
     mark_interrupted: bool = False  # kesilen cevabın sonuna "[Yanıt yarıda kesildi]" eklensin mi
     log: bool = False  # ayrıntılı log (reporter "log" seviyesi)
     debug: bool = False  # her turdan sonra geçmiş + performans raporu (/rec stream_on)
@@ -384,6 +385,7 @@ ENV_DATA_DIR = "ZINCIR_DATA_DIR"
 ENV_TRACE_FILE = "ZINCIR_TRACE_FILE"
 ENV_TOOLS_FOLDER = "ZINCIR_TOOLS_FOLDER"
 ENV_NUM_CTX = "ZINCIR_NUM_CTX"
+ENV_LOCAL_ONLY = "ZINCIR_LOCAL_ONLY"
 
 
 def make_config(*, env: bool = True, **changes: Any) -> Config:
@@ -403,6 +405,9 @@ def make_config(*, env: bool = True, **changes: Any) -> Config:
                 if path == "provider.name":
                     value = value.strip().lower()
                 cfg.set(path, int(value) if path == "ollama.num_ctx" else value, source="env")
+        local_only = os.environ.get(ENV_LOCAL_ONLY, "").strip().lower()
+        if local_only:  # yanlış yazılmış değer korumayı sessizce kapatmasın: yalnızca açık "hayır"lar kapatır
+            cfg.set("local_only", local_only not in ("0", "false", "no", "off"), source="env")
     for name, value in changes.items():
         if name.startswith("_") or not hasattr(cfg, name) or name == "model":
             raise TypeError(t("config.unknown_field", path=name))

@@ -25,7 +25,7 @@ from typing import Any, Callable, Iterable
 
 from .api import new_session, send
 from .documents import load_file
-from .engine import available_providers, expand_tools, make_config, provider_needs_key, provider_settings, to_tools
+from .engine import available_providers, expand_tools, make_config, provider_needs_key, provider_settings, runs_locally, to_tools
 from .events import Notice, Status, TextDelta, ThinkingDelta, ToolCalled, ToolFinished
 from .i18n import resolve_language, t, use_language
 from .i18n_messages import MESSAGES
@@ -44,6 +44,10 @@ _END = object()
 
 class Busy(RuntimeError):
     """Önceki tur sürüyor."""
+
+
+class LeavesDevice(RuntimeError):
+    """Önceki konuşma ilk kez cihaz dışındaki bu hedefe gidecek; sayfa onay sorar ve confirmed=true ile yeniden gönderir."""
 
 
 class UiApp:
@@ -80,12 +84,14 @@ class UiApp:
         for name in available_providers():
             missing = provider_needs_key(name) and not provider_settings(self.cfg, name).api_key
             providers.append({"name": name, "model": self.cfg.provider.models.get(name, ""),
-                              "missing_key": f"{name.upper()}_API_KEY" if missing else ""})
+                              "missing_key": f"{name.upper()}_API_KEY" if missing else "",
+                              "blocked": self.cfg.local_only and not runs_locally(self.cfg, name, ask_server=False)})
         with use_language(self.language):
             strings = {key[3:]: t(key) for key in MESSAGES if key.startswith("ui.")}
         return {
             "language": self.language, "strings": strings, "providers": providers, "provider": current.provider.name.lower(),
             "model": current.model, "transcript": self.transcript, "image_types": IMAGE_TYPES,
+            "local_only": self.cfg.local_only,
             "tools": [{"id": i, "names": e["names"], "on": e["on"], "file": _file_name(e["item"])}
                       for i, e in enumerate(self.tools)],
         }
@@ -96,7 +102,7 @@ class UiApp:
         if provider != "ollama":
             return []
         settings = provider_settings(self.cfg, provider)
-        return with_auto_start(lambda: installed_models(settings.base_url), settings.base_url, settings.auto_start)
+        return with_auto_start(lambda: installed_models(settings.base_url, self.cfg.local_only), settings.base_url, settings.auto_start)
 
     # ── tur ──
     def send(self, data: dict) -> Callable[[float], Any]:
@@ -110,7 +116,10 @@ class UiApp:
                 raise ValueError(t("turn.empty_request"))
             chosen = [int(i) for i in data.get("tools") or []]
             tools = [self.tools[i]["item"] for i in chosen if 0 <= i < len(self.tools)]
-            self._use_model(str(data.get("provider") or ""), str(data.get("model") or "").strip())
+            provider, model = str(data.get("provider") or "").lower(), str(data.get("model") or "").strip()
+            if data.get("confirmed") is not True:
+                self._check_leaving(provider, model)
+            self._use_model(provider, model)
         except BaseException:
             self._busy.release()
             raise
@@ -138,6 +147,19 @@ class UiApp:
         self._busy.release()  # sayfa "bitti"yi gördüğünde yeni tur hemen başlayabilsin
         events.put(done)
         events.put(_END)
+
+    def _check_leaving(self, provider: str, model: str) -> None:
+        """Dolu bir konuşma cihaz dışındaki yeni bir hedefe geçiyorsa LeavesDevice. Aynı bulut sağlayıcısında model değişince
+        sorulmaz; Ollama'da sorulur (yerel model -> Ollama'nın bulut modeli). local_only iken engeli motor verir."""
+        session = self.session
+        if session is None or self.cfg.local_only or not any(m.role == "user" for m in session.assistant.memory.messages_history):
+            return
+        provider = provider or session.provider.lower()
+        model = model or self.cfg.provider.models.get(provider, "")
+        if provider == session.provider.lower() and (provider != "ollama" or model == session.model):
+            return
+        if not runs_locally(self.cfg, provider, model):
+            raise LeavesDevice(t("ui_error.leaves_device", target=f"{provider}/{model}" if model else provider))
 
     def _use_model(self, provider: str, model: str) -> None:
         with use_language(self.language):
@@ -216,7 +238,7 @@ class UiApp:
         current = self.session.cfg if self.session else self.cfg
         with use_language(self.language):
             return _main_py(current.provider.name.lower(), current.model, [self.tools[i]["item"] for i in self.used_tools],
-                            self.turns)
+                            self.turns, self.cfg.local_only)
 
 
 def _file_name(item: Any) -> str:
@@ -281,7 +303,8 @@ def event_to_dict(event: Any) -> dict | None:
     return None
 
 
-def _main_py(provider: str, model: str, tools: list[Any], turns: list[dict]) -> str:
+def _main_py(provider: str, model: str, tools: list[Any], turns: list[dict],
+             local_only: bool = False) -> str:
     names = {"new_session"}
     documents, images = any(turn["documents"] for turn in turns), any(turn["images"] for turn in turns)
     names |= {"TextPart"} if documents or images else set()
@@ -298,7 +321,7 @@ def _main_py(provider: str, model: str, tools: list[Any], turns: list[dict]) -> 
     lines.append("")
     if own:
         lines.append("# " + t("ui_code.own_tools", names=", ".join(to_tools(own))))
-    arguments = [repr(provider), repr(model)]
+    arguments = [repr(provider), repr(model)] + (["local_only=True"] if local_only else [])
     if tools:
         items = [repr(os.fspath(item)) if isinstance(item, (str, os.PathLike)) else getattr(item, "__name__", item.__class__.__name__)
                  for item in tools]
@@ -384,6 +407,8 @@ class _Handler(BaseHTTPRequestHandler):
                 result = route()
             except Busy as err:
                 return self._json(409, {"error": str(err)})
+            except LeavesDevice as err:
+                return self._json(409, {"error": str(err), "confirm": True})
             except (ValueError, TypeError, ImportError, AttributeError, ConnectionError) as err:  # eksik anahtar/paket, Ollama kapalı
                 return self._json(400, {"error": str(err)})
             if self.path != "/api/send":

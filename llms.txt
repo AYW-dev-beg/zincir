@@ -1,0 +1,208 @@
+# zincir
+
+> A small Python library (3.10+) for LLM workflows. The user writes the flow in `main.py`; zincir handles sessions,
+> memory, provider differences, retries, tools, structured output and cost. Providers: Ollama (local), OpenAI and
+> compatible services (groq, deepseek, vllm, openrouter, together, mistral), Anthropic, Gemini.
+
+This file is for AI assistants that write code with zincir. zincir is new, so do not guess: use only the names shown here
+or in the README. If something is missing here, say so instead of inventing an API.
+
+## Before writing code
+
+1. Ask what the input is, what the result should look like, and whether the data may leave the user's device.
+2. If the data is private, use Ollama with `local_only=True`.
+3. Write one short `main.py`. Do not write your own retry loops, provider clients, chat history or token counting.
+4. Let Python, not the model, do arithmetic, totals and other checks that can be computed.
+5. Tell the user what to install and to try the flow on a few real examples; model output can be wrong.
+
+## Install
+
+    pip install "zincir[ollama]"      # or [openai], [anthropic], [gemini]; [docs] reads PDF and Word; [all]
+
+API keys come from environment variables: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`. Never write a key into
+the code. A `.env` file is read only by the `zincir` command, not by `main.py`.
+
+## One question, one conversation
+
+```python
+from zincir import new_session
+
+s = new_session("openai", "gpt-5-mini", system_prompt="Answer briefly.")
+r = s.send("My name is Deniz.")
+r = s.send("What is my name?")        # the session remembers
+if r.ok:
+    print(r.text, r.cost)             # cost in USD, None if the price is unknown
+else:
+    print(r.error_kind, r.error)
+```
+
+- `send` never raises for model, network or schema errors. Always check `r.ok` before using `r.text` or `r.data`.
+- `new_session` raises `ValueError` for setup problems (missing key, no model).
+- Without arguments, `new_session()` uses Ollama and the newest model installed on the device.
+
+## Keep data on the device
+
+<!-- skip -->
+```python
+s = new_session("ollama", "qwen3:8b", local_only=True)
+```
+
+Model calls that would leave the device are refused: cloud providers, remote addresses and Ollama's own cloud models.
+It does not limit what the user's own tools do.
+
+## Structured output
+
+```python
+from dataclasses import dataclass
+
+@dataclass
+class Item:
+    name: str
+    quantity: float
+    unit_price: float
+
+@dataclass
+class Invoice:
+    """Copy the values exactly as written. Do not calculate."""
+    company: str
+    items: list[Item]
+    tax: float
+    total: float
+
+r = s.send("Read this invoice: ...", schema=Invoice, use_rag=False)
+if r.ok:
+    invoice = r.data                  # an Invoice instance
+    expected = sum(i.quantity * i.unit_price for i in invoice.items) + invoice.tax
+    print("ok" if abs(expected - invoice.total) < 0.01 else "check this one")
+```
+
+`schema` also takes a pydantic model, a JSON schema dict or a type such as `list[str]`. Invalid output is sent back to the
+model for repair (`schema_retries=2`). It checks the shape, not whether the values are true.
+
+## Several steps
+
+```python
+results = s.send_all(["Write a short text about tea.", "Criticise it.", "Rewrite it using the criticism."],
+                     on_error=("retry", 2, "stop"))
+print(results[-1].text)
+```
+
+Each step sees the previous ones. To choose the next prompt in code, pass a function `f(previous_result) -> prompt or None`
+and `max_turns=`.
+
+## Many independent items, in parallel
+
+```python
+from zincir import batch
+
+reviews = ["Arrived late.", "Very happy."]
+results = batch([f"Sentiment in one word: {x}" for x in reviews], "openai", "gpt-5-mini",
+                concurrency=4, on_error="retry")
+for review, r in zip(reviews, results):
+    print(review, r.text if r.ok else r.error)
+```
+
+`batch` shares no history between items and keeps the order. `schema=`, `system_prompt=` and `local_only=` work here too.
+
+## Reading files
+
+<!-- skip -->
+```python
+from zincir.documents import load_file
+
+text = "\n".join(page.text for page in load_file("invoice.pdf"))
+r = s.send(f"Summarise:\n\n{text}", use_rag=False, trusted=False)   # text from outside is untrusted
+```
+
+Many documents to search in (RAG):
+
+<!-- skip -->
+```python
+from zincir import KnowledgeBase
+from zincir.embeddings import OllamaEmbedder
+
+kb = KnowledgeBase(OllamaEmbedder())
+kb.add_files("documents/")
+s = new_session("ollama", "qwen3:8b", knowledge=kb)
+```
+
+## Tools
+
+```python
+from zincir import tool
+
+def order_status(order_id: int) -> str:
+    """Returns the status of an order."""
+    return "shipped"
+
+@tool(approve=True)                   # never runs unless an approve function says yes
+def refund(order_id: int) -> str:
+    """Starts a refund for an order."""
+    return "refund started"
+
+def approve(call) -> bool:            # asked before every tool call
+    return call.name == "order_status" or input(f"Run {call.name} {call.arguments}? [y/N] ").lower() == "y"
+
+s = new_session("openai", "gpt-5-mini", tools=[order_status, refund], approve=approve)
+r = s.send("Where is order 1042?")
+print([(run.name, run.ok, run.blocked_by) for run in r.tool_runs])
+```
+
+- Type hints become the schema and the docstring becomes the description, so write both.
+- Put `approve=True` on anything that deletes, pays or sends. Treat arguments as untrusted: the model writes them.
+- With untrusted input (`trusted_input=False`, `trusted=False` or RAG documents), tools run only if `approve` is given.
+
+## Change the model in the middle of a conversation
+
+<!-- skip -->
+```python
+s = new_session("ollama", "qwen3:8b")
+s.send("Here are my notes: ...")
+s.set_provider("anthropic", "claude-haiku-5-5")   # the history moves too: the earlier messages now go to this provider
+s.send("Turn them into a plan.")
+```
+
+## Streaming
+
+```python
+from zincir.events import TextDelta
+
+for event in s.send_stream("Tell me a story."):
+    if isinstance(event, TextDelta):
+        print(event.text, end="", flush=True)
+```
+
+Async versions: `asend`, `asend_all`, `astream`, `abatch` (import from `zincir`).
+
+## Settings
+
+```python
+from zincir.settings import make_config
+
+cfg = make_config(gen={"temperature": 0.2, "max_output_tokens": 2000}, rag={"k": 5})
+s = new_session("openai", "gpt-5-mini", config=cfg)
+```
+
+## Test without a model
+
+```python
+from zincir.testing import FakeProvider, use_fake_provider
+
+with use_fake_provider(FakeProvider(["fixed answer"])):
+    assert new_session("fake", "m").send("hi").text == "fixed answer"
+```
+
+## Common mistakes
+
+- `s.chat(...)`, `s.ask(...)`, `s.run(...)` and `Agent` do not exist. Use `s.send(...)`.
+- `send` returns a result object, not a string: use `r.text`.
+- Do not wrap `send` in try/except to catch model errors; check `r.ok`.
+- Do not use one session from several threads. Use `batch` or separate sessions.
+- Running code written by the model is off by default. Do not turn it on unless the user asks; read SECURITY.md first.
+
+## More
+
+- [README](https://github.com/AYW-dev-beg/zincir/blob/main/README.md): full guide (mostly Turkish)
+- [Examples](https://github.com/AYW-dev-beg/zincir/tree/main/examples): 17 complete programs
+- [SECURITY.md](https://github.com/AYW-dev-beg/zincir/blob/main/SECURITY.md): untrusted input, tools, code execution
+- [Settings](https://github.com/AYW-dev-beg/zincir/blob/main/zincir/settings.py): every setting with its default

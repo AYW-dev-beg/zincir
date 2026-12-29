@@ -200,6 +200,19 @@ girdisi gibi denetleyin (yetki, sınır, kayıt sahibi).
 - Bir araç çalıştıktan sonra tur hata alırsa `r.retryable` False olur; kendi politikanız (callable `on_error`)
   yine de yeniden denerse araç ikinci kez çalışır.
 
+## Yalnızca yerel mod (`local_only`)
+
+`new_session(local_only=True)`, `ZINCIR_LOCAL_ONLY=1` ya da `--local-only`: cihazdan çıkacak model çağrısı gönderilmeden
+reddedilir. Her turda, özetlemede ve sağlayıcı değiştirirken denetlenir.
+
+- **Reddedilenler:** Anthropic ve Gemini; adresi bu cihaz olmayan her OpenAI uyumlu sunucu ve Ollama; Ollama'nın bulut
+  modelleri (sunucuya sorulur); `rag.embedder` ile ya da `knowledge=` içinde verilen bulut gömücüleri.
+- `register_provider` ile eklediğiniz sağlayıcı ancak `local = True` derse kabul edilir.
+- **Denetlenmeyenler:** araçlarınızın, kendi hafıza ve bilgi bankası sınıflarınızın ve çalıştırılan kodun ağa ne gönderdiği;
+  oturum dışında bulut gömücüyle kurduğunuz bilgi bankası; yerel adreste çalışıp istekleri buluta ileten bir ara
+  sunucu; `HTTP_PROXY` ayarı; OpenTelemetry'nin gittiği yer.
+- Bir işletim sistemi duvarı değildir ve tek başına KVKK/GDPR uyumu sağlamaz. Kesin gerekiyorsa ağı da kapatın.
+
 ## Tarayıcı arayüzü (`zincir ui`)
 
 Terminal sohbetiyle aynı yetkilerle, tek kullanıcı için çalışır; web'e açılacak bir sunucu değildir.
@@ -207,6 +220,8 @@ Terminal sohbetiyle aynı yetkilerle, tek kullanıcı için çalışır; web'e a
 - Yalnızca `127.0.0.1`'i dinler. Tarayıcıdaki başka bir site de bu adrese istek gönderebileceği için her istekte açılışta
   üretilen kod istenir (yanlış denemeler bekletilir), `Host` ve `Origin` denetlenir. Terminalde yazan bağlantı bu kodu taşır: paylaşmayın.
 - Her araç çağrısı sayfada sorulur. Model kodu çalıştırılmaz. API anahtarları sayfaya gönderilmez.
+- Dolu bir sohbet cihaz dışındaki yeni bir sağlayıcıya geçerken onay istenir; onaysız istek gönderilmez. Yeni sohbetin ilk
+  mesajında sorulmaz.
 - Yüklenen belge güvenilmeyen girdi sayılır. Sayfa model cevabını HTML olarak yorumlamaz ve dışarıya istek göndermez.
 - Ters vekil (nginx, ngrok...) arkasına koymayın: bağlantıyı bilen herkes modelinizi ve araçlarınızı kullanır.
 

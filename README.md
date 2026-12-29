@@ -24,7 +24,10 @@ print(r.cost, r.cost_parts)       # every model call in the turn, including retr
 - **Real cost per turn**, broken down by step.
 - **Tools are plain functions.** Mark risky ones with `@tool(approve=True)` and they never run without approval.
 - **Runs fully offline** with Ollama. The core has no required dependencies.
+- **Keep data on your device:** `local_only=True` refuses every model call that would leave it.
 - **Try it in the browser:** `zincir ui`. When a chat works, get it as a `main.py`.
+
+Letting an AI assistant write your workflow? Give it [llms.txt](https://github.com/AYW-dev-beg/zincir/blob/main/llms.txt) first.
 
 Messages are in English or Turkish. The detailed guide below is in Turkish. The API may change before 1.0.
 
@@ -78,7 +81,7 @@ export ZINCIR_PROVIDER=openai ZINCIR_MODEL=gpt-5-mini     # verilirse new_sessio
 ```
 
 `zincir` ve `zincir ui` komutları çalıştığınız klasördeki `.env` dosyasından `*_API_KEY`, `ZINCIR_PROVIDER`, `ZINCIR_MODEL`,
-`ZINCIR_LANG` ve `ZINCIR_NUM_CTX` değerlerini okur; ayarlı olanı değiştirmez. Kendi `main.py`'nizde `.env` okunmaz, önce
+`ZINCIR_LANG`, `ZINCIR_NUM_CTX` ve `ZINCIR_LOCAL_ONLY` değerlerini okur; ayarlı olanı değiştirmez. Kendi `main.py`'nizde `.env` okunmaz, önce
 terminale yükleyin: `set -a; source .env; set +a`.
 
 Hiçbir şey verilmezse sağlayıcı yerel Ollama'dır; sunucu kapalıysa kendiliğinden başlatılır, model olarak cihazda yüklü
@@ -95,6 +98,15 @@ sohbeti yineleyen bir `main.py` verir. Ek paket gerekmez ve sayfa dışarıdan h
 çalışır. Bellek azsa (telefon) bağlam penceresini küçültün: `zincir ui --context 4096`.
 Tek kullanıcı içindir, yalnızca bu cihazdan açılır (telefonda Termux dahil); sayfa kod isterse terminalde yazar. Belgelerin metni doğrudan mesaja eklenir (dosya başına
 60.000 karakter); daha büyükleri için bilgi bankası kullanın.
+
+Dolu bir sohbette cihaz dışındaki bir modele geçerseniz, önceki mesajlar gönderilmeden önce sorulur. Buluta geçişi tamamen
+kapatmak için: `zincir ui --local-only`.
+
+### Akışı yapay zekâya yazdırmak
+
+[llms.txt](https://github.com/AYW-dev-beg/zincir/blob/main/llms.txt) dosyasını yapay zekâ asistanınıza verin, sonra ne
+istediğinizi anlatın. zincir yeni olduğu için asistan onu tanımaz; dosya doğru işlevleri ve sık yapılan hataları gösterir.
+Çıkan kodu birkaç gerçek örnekle deneyin.
 
 ## Temel kullanım
 
@@ -166,6 +178,18 @@ s.send("Bana üç isim öner.")
 ```
 
 Yerelden buluta geçince konuşmanın tamamı yeni sağlayıcıya gider. Çalışan örnek: `examples/17_switch_provider.py`.
+
+### Verinin cihazdan çıkmasını engellemek
+
+<!-- çalıştırma -->
+```python
+s = new_session("ollama", "qwen3:8b", local_only=True)    # tüm program için: ZINCIR_LOCAL_ONLY=1
+s.set_provider("openai", "gpt-5-mini")                    # ValueError; hiçbir şey gönderilmez
+```
+
+Bulut sağlayıcıları, uzak adresler, Ollama'nın bulut modelleri ve bulut gömücüleri reddedilir. Terminalde:
+`zincir --local-only`. Kendi araçlarınızın ne gönderdiğini denetlemez; sınırları:
+[SECURITY.md](https://github.com/AYW-dev-beg/zincir/blob/main/SECURITY.md).
 
 ### Paralel toplu iş
 
@@ -415,7 +439,7 @@ s = new_session("openai", "gpt-5-mini", config=cfg)
 değerin nereden geldiğini gösterir.
 
 Ortam değişkenleri: `ZINCIR_PROVIDER`, `ZINCIR_MODEL`, `ZINCIR_LANG` (`tr`/`en`), `ZINCIR_DATA_DIR`, `ZINCIR_TRACE_FILE`,
-`ZINCIR_TOOLS_FOLDER`, `ZINCIR_NUM_CTX`, `<SAĞLAYICI>_API_KEY`, `<SAĞLAYICI>_BASE_URL`.
+`ZINCIR_TOOLS_FOLDER`, `ZINCIR_NUM_CTX`, `ZINCIR_LOCAL_ONLY`, `<SAĞLAYICI>_API_KEY`, `<SAĞLAYICI>_BASE_URL`.
 
 **Modele giden bütün metinler** (sistem prompt'u, özet, RAG çerçevesi...) `zincir/prompts.py`'dedir, tr/en yan yana.
 Uygulamadan değiştirmek: `zincir.prompts.register_prompts("tr", {"summary": "..."})`.

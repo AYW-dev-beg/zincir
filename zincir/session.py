@@ -179,6 +179,7 @@ class ChatSession:
         stream: bool | None = None,
         record: bool | None = None,
         trusted_input: bool | None = None,
+        local_only: bool | None = None,
         reporter: Reporter | None = None,
         interactive: bool = True,
         code_policy: Callable[[str, int], bool] | str | None = None,
@@ -204,7 +205,8 @@ class ChatSession:
         reporter = reporter or print_reporter
         cfg = _session_config(config, provider=provider, model=model, api_key=api_key, base_url=base_url,
                               system_prompt=system_prompt, language=language, think=think, stream=stream,
-                              record=True if resume and record is None else record, trusted_input=trusted_input)
+                              record=True if resume and record is None else record, trusted_input=trusted_input,
+                              local_only=local_only)
         if not cfg.model:
             found = _engine.default_model(cfg, cfg.provider.name)  # ollama: cihazda yüklü model
             if found:
@@ -214,6 +216,9 @@ class ChatSession:
             raise ValueError(t("provider.no_default_model", provider=cfg.provider.name) if provider
                              else t("session.no_model", provider=cfg.provider.name))
         if knowledge is not None:
+            embedder = getattr(knowledge, "embedder", None)
+            if cfg.local_only and getattr(embedder, "local", None) is False:  # her soru gömücüye de gider
+                raise ValueError(t("embed.not_local", name=getattr(embedder, "name", type(embedder).__name__)))
             engine = _as_search_engine(knowledge)
         else:  # dosya tabanlı RAG (cfg.rag.doc_file); dosya yoksa sessizce kapalı
             engine = LazySearchEngine(lambda report: _engine.create_search_engine(cfg, report), reporter=reporter,
@@ -251,10 +256,10 @@ class ChatSession:
         return names
 
     def set_model(self, model_name: str) -> None:
+        self.assistant.set_model(model_name)  # önce motor: reddederse cfg olduğu gibi kalır
         if model_name != self.cfg.model:
             self.previous_model = self.cfg.model
             self.cfg.set("provider.model", model_name)
-        self.assistant.set_model(model_name)
 
     def _default_model_for(self, provider_name: str) -> str:
         return _engine.default_model(self.cfg, provider_name)
@@ -407,7 +412,7 @@ class ChatSession:
 
 
 def _session_config(config: Config | None, *, provider, model, api_key, base_url, system_prompt, language, think,
-                    stream, record, trusted_input) -> Config:
+                    stream, record, trusted_input, local_only=None) -> Config:
     """Oturumun Config kopyası (verilen config nesnesi paylaşılmaz/değiştirilmez) + oturum argümanları."""
     cfg = config.copy() if config is not None else make_config()
     if provider is not None:
@@ -430,7 +435,7 @@ def _session_config(config: Config | None, *, provider, model, api_key, base_url
         else:
             cfg.set("thinking.enabled", bool(think))
     for path, value in (("language", language), ("stream", stream), ("record", record),
-                        ("trusted_input", trusted_input)):
+                        ("trusted_input", trusted_input), ("local_only", local_only)):
         if value is not None:
             cfg.set(path, value)
     return cfg

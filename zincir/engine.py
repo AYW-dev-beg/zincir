@@ -36,6 +36,7 @@ from .prompts import get_prompt
 from .code_runner import CODE_POLICIES, CodeRun, CodeRunner
 from .providers import (
     Provider,
+    ProviderConnectionError,
     ProviderError,
     ProviderRequestError,
     ProviderSettings,
@@ -47,6 +48,7 @@ from .providers import (
     options_to_overrides,
     provider_needs_key,
     provider_settings,
+    runs_locally,
     thinking_options,
 )
 from .commands import COMMANDS, execute_slash_command, looks_like_command, run_slash_command
@@ -187,6 +189,7 @@ class BaseEngine:
             self.provider_name: str = provider.name or self.cfg.provider.name
         else:
             self.provider_name = self.cfg.provider.name.strip().lower()
+            self._require_local(self.provider_name, self.cfg.model)
             self.provider = get_provider(self.provider_name, provider_settings(self.cfg, self.provider_name))
         self.model_name = self.cfg.model
         self._active_loaded_model: str | None = self.model_name
@@ -301,8 +304,15 @@ class BaseEngine:
     def price_label(self, provider: str | None = None, model: str | None = None) -> str:
         return format_price(resolve_price(self.cfg.provider.prices, provider or self.provider_name, model or self.model_name))
 
+    def _require_local(self, provider_name: str, model: str, ask_server: bool = False) -> None:
+        """cfg.local_only: cihazdan çıkacak isteği gönderilmeden durdurur (ValueError). Her model çağrısının hedefi buradan geçer;
+        ask_server=True Ollama'ya modelin bulutta çalışıp çalışmadığını da sorar (ulaşılamazsa ConnectionError)."""
+        if self.cfg.local_only and not runs_locally(self.cfg, provider_name, model, ask_server):
+            raise ValueError(t("provider.not_local", target=f"{provider_name}/{model}" if model else provider_name))
+
     def set_model(self, new_model_name: str, unload_previous: bool | None = None):
         """Model değiştirirken önceki modeli isteğe bağlı olarak bellekten düşürür."""
+        self._require_local(self.provider_name, new_model_name)
         should_unload = (
             self.cfg.provider.unload_on_switch if unload_previous is None else unload_previous
         )
@@ -328,6 +338,7 @@ class BaseEngine:
         (3) sağlayıcı ve model değiştirilir.
         """
         new_name = (provider_name or "").strip().lower()
+        self._require_local(new_name, model_name or self.cfg.provider.models.get(new_name, ""))
         new_provider = get_provider(new_name, provider_settings(self.cfg, new_name))
 
         should_unload = (
@@ -560,6 +571,7 @@ class BaseEngine:
     def _maybe_summarize(self, ctx: CallContext):
         if not (hasattr(self.memory, "should_summarize") and self.memory.should_summarize()):
             return
+        self._require_local(self.provider_name, self.model_name, ask_server=True)  # tur başka bir hedefe gitmiş olabilir
         options = build_options(self.cfg, self.provider_name, {"temperature": self.AUX_TEMPERATURE})
 
         def complete(messages):
@@ -587,9 +599,11 @@ class BaseEngine:
     def _resolve_call_target(self, model_name, provider_name):
         """Bu çağrıya özel (provider, provider_adı, model); verilmediyse etkin değerler."""
         if not model_name and not provider_name:
+            self._require_local(self.provider_name, self.model_name, ask_server=True)
             return self.provider, self.provider_name, self.model_name
         name = (provider_name or self.provider_name).strip().lower()
         provider = self.provider
+        self._require_local(name, model_name or "")
         if name != self.provider_name:
             provider = get_provider(name, provider_settings(self.cfg, name))
         model = model_name or (
@@ -597,6 +611,7 @@ class BaseEngine:
         )
         if not model:
             raise ValueError(t("provider.no_model", provider=name))
+        self._require_local(name, model, ask_server=True)
         return provider, name, model
 
     def ask_result(self, prompt, *args, **kwargs) -> TurnResult:
@@ -660,6 +675,8 @@ class BaseEngine:
 
         try:
             target = self._resolve_call_target(model_name, provider_name)
+        except ConnectionError as e:  # local_only denetimi Ollama'ya ulaşamadı
+            return self._fail(result, "connection", ProviderConnectionError(str(e)))
         except Exception as e:
             return self._fail(result, "config", e)
         result.provider, result.model = target[1], target[2]
@@ -838,7 +855,7 @@ __all__ = [
     "COMMANDS", "execute_slash_command", "looks_like_command", "run_slash_command",
     # sağlayıcı / üretim tipleri
     "Provider", "ProviderError", "ProviderSettings", "Usage", "available_providers", "get_provider",
-    "provider_needs_key", "provider_settings", "GenerationOptions", "OllamaOptions", "ThinkingOptions",
+    "provider_needs_key", "provider_settings", "runs_locally", "GenerationOptions", "OllamaOptions", "ThinkingOptions",
     # fiyat
     "Price", "format_price", "resolve_price",
 ]

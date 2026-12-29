@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from .i18n import t
 from .interfaces import Embedder
-from .ollama_server import with_auto_start
+from .ollama_server import is_local_address, with_auto_start
 from .settings import Config
 
 import math
@@ -50,6 +50,11 @@ class OllamaEmbedder:
         self._client = client
         self._host, self._auto_start = host, auto_start and client is None
         self.name = f"ollama:{model}" + (f":{dimensions}" if dimensions else "")
+
+    @property
+    def local(self) -> bool:
+        """Metinler bu cihazda mı kalıyor (cfg.local_only bunu ister)."""
+        return is_local_address(self._host or "")
 
     def _sdk(self):
         if self._client is None:
@@ -89,6 +94,11 @@ class OpenAIEmbedder:
         self._api_key, self._base_url = api_key, base_url
         self.name = f"openai:{model}" + (f":{dimensions}" if dimensions else "")
 
+    @property
+    def local(self) -> bool:
+        url = self._base_url or os.environ.get("OPENAI_BASE_URL")
+        return bool(url) and is_local_address(url)
+
     def _sdk(self):
         if self._client is None:
             try:
@@ -118,6 +128,7 @@ class GeminiEmbedder:
     api_key: verilmezse GEMINI_API_KEY / GOOGLE_API_KEY. dimensions: output_dimensionality.
     """
     suggested_min_score = 0.5
+    local = False
 
     def __init__(self, model: str = "gemini-embedding-001", *, api_key: str | None = None,
                  dimensions: int | None = None, batch_size: int = 100, client: Any = None):
@@ -163,10 +174,14 @@ def embedder_from_config(cfg: Config) -> Embedder:
     model = cfg.rag.embed_model or DEFAULT_MODELS[kind]
     key, url = cfg.provider.api_keys.get(kind), cfg.provider.base_urls.get(kind)
     if kind == "openai":
-        return OpenAIEmbedder(model, api_key=key, base_url=url)
-    if kind == "gemini":
-        return GeminiEmbedder(model, api_key=key)
-    return OllamaEmbedder(model, host=url or os.environ.get("OLLAMA_BASE_URL"), auto_start=cfg.ollama.auto_start)
+        embedder = OpenAIEmbedder(model, api_key=key, base_url=url)
+    elif kind == "gemini":
+        embedder = GeminiEmbedder(model, api_key=key)
+    else:
+        embedder = OllamaEmbedder(model, host=url or os.environ.get("OLLAMA_BASE_URL"), auto_start=cfg.ollama.auto_start)
+    if cfg.local_only and not embedder.local:
+        raise ValueError(t("embed.not_local", name=embedder.name))
+    return embedder
 
 
 __all__ = ["embedder_from_config", "DEFAULT_MODELS", "Embedder", "OllamaEmbedder", "OpenAIEmbedder", "GeminiEmbedder", "normalize"]

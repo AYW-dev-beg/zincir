@@ -53,6 +53,7 @@ def new_session(
     stream: bool | None = None,
     record: bool | None = None,
     trusted_input: bool | None = None,
+    local_only: bool | None = None,
     reporter: Callable[[str, str], None] | None = None,
     code_policy: Callable[[str, int], bool] | str = "never",
     executor: Any = None,
@@ -81,6 +82,8 @@ def new_session(
     stream           : cevabı terminale akıt (send() bunu çağrı başına False yapar; çoğunlukla CLI içindir).
     record           : True/False -> oturumu diske kaydet/kaydetme; None -> cfg.record.
     trusted_input    : kullanıcı girdisi güvenilir mi (web uygulamasında False; bkz. SECURITY.md).
+    local_only       : True -> model çağrıları yalnızca bu cihaza gider: bulut sağlayıcısı, uzak adres ve Ollama'nın bulut modelleri
+                       reddedilir (burada ValueError, turda error_kind="config"). Araçlarınızı kapsamaz; bkz. SECURITY.md.
     reporter         : None -> sessiz (uyarılar yine TurnResult.warnings'te). Canlı görmek için zincir.console.print_reporter.
     code_policy      : "never" (varsayılan) | "always" | callable(kod, deneme) -> bool. ("ask" terminal ister.)
     executor         : model kodunu çalıştıran çalıştırıcı (zincir.executors.LocalExecutor / DockerExecutor);
@@ -100,6 +103,7 @@ def new_session(
     return ChatSession.create(
         provider=provider, model=model, api_key=api_key, base_url=base_url, system_prompt=system_prompt,
         config=config, language=language, think=think, stream=stream, record=record, trusted_input=trusted_input,
+        local_only=local_only,
         reporter=reporter or null_reporter, interactive=False, code_policy=code_policy, executor=executor,
         knowledge=knowledge, memory=memory, tools=tools, approve=approve, status=status, title=title,
     )
@@ -119,6 +123,7 @@ def open_session(
     stream: bool | None = None,
     record: bool | None = None,
     trusted_input: bool | None = None,
+    local_only: bool | None = None,
     reporter: Callable[[str, str], None] | None = None,
     code_policy: Callable[[str, int], bool] | str = "never",
     executor: Any = None,
@@ -133,6 +138,7 @@ def open_session(
     return ChatSession.create(
         provider=provider, model=model, api_key=api_key, base_url=base_url, system_prompt=system_prompt,
         config=config, language=language, think=think, stream=stream, record=record, trusted_input=trusted_input,
+        local_only=local_only,
         reporter=reporter or null_reporter, interactive=False, code_policy=code_policy, executor=executor,
         knowledge=knowledge, memory=memory, tools=tools, approve=approve, status=status, resume=session_id,
     )

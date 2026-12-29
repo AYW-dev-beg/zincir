@@ -27,6 +27,9 @@ h1{font-size:1.25rem;font-weight:700;margin:0;letter-spacing:-.01em}
 header select,header input{height:2.4rem;border:1px solid var(--steel);border-radius:5px;background:var(--sheet);padding:0 .5rem;min-width:0}
 #provider{max-width:12rem}
 #model,#pick{width:13rem}
+#local{color:var(--sea);font-weight:600}
+#leave .row{justify-content:flex-end}
+#leave .main{margin-left:0}
 #total{margin-left:auto;color:var(--soft);font-variant-numeric:tabular-nums}
 main{flex:1;overflow-y:auto;padding:1.5rem 1rem 1rem}
 #log{max-width:46rem;margin:0 auto}
@@ -89,7 +92,7 @@ dialog h2{margin:0;font-size:1.2rem}
 dialog p{margin:.3rem 0 .7rem;color:var(--soft)}
 dialog pre{margin:0;overflow:auto;max-height:55dvh;border:1px solid var(--line);border-radius:5px;padding:.8rem;background:var(--ground)}
 .drop{outline:3px dashed var(--sea);outline-offset:-8px}
-@media (max-width:40rem){h1{flex:1}#provider{order:1;flex:1 1 7rem}#model,#pick{order:2;flex:2 1 9rem;width:auto}#total{order:3;margin:0;flex-basis:100%}#total:empty{display:none}.row{position:relative}#tools{position:static}#toollist{width:100%}header{padding:.5rem .75rem}main{padding:1rem .75rem}}
+@media (max-width:40rem){h1{flex:1}#provider{order:1;flex:1 1 7rem}#model,#pick{order:2;flex:2 1 9rem;width:auto}#local{order:3}#total{order:3;margin:0;flex:1 1 60%}#total:empty{display:none}.row{position:relative}#tools{position:static}#toollist{width:100%}header{padding:.5rem .75rem}main{padding:1rem .75rem}}
 @media (prefers-reduced-motion:reduce){.chain>li.live::before{animation:none}}
 #lock{margin:12vh auto 0;padding:0 1rem;width:min(30rem,100%)}
 #lock h1{font-size:1.5rem;margin-bottom:.4rem}
@@ -106,6 +109,7 @@ body.locked>:not(#lock){display:none}
  <h1>zincir</h1>
  <select id="provider" data-label="provider"></select>
  <select id="pick" data-label="model" hidden></select><input id="model" autocomplete="off" spellcheck="false" autocapitalize="off" data-label="model">
+ <span id="local" data-t="local_only" hidden></span>
  <span id="total"></span>
  <button id="code" type="button" data-t="get_code"></button>
  <button id="new" type="button" data-t="new_chat"></button>
@@ -123,6 +127,8 @@ body.locked>:not(#lock){display:none}
 </form></footer>
 <dialog id="codebox"><h2>main.py</h2><p data-t="code_note"></p><pre><code id="source"></code></pre>
  <div class="row"><button id="copy" type="button" data-t="copy"></button><button id="download" type="button" data-t="download"></button><button id="close" type="button" class="main" data-t="close"></button></div></dialog>
+<dialog id="leave" aria-labelledby="leavetitle"><h2 id="leavetitle" data-t="leave_title"></h2><p></p>
+ <form method="dialog" class="row"><button value="no" data-t="leave_no"></button><button value="yes" class="main" data-t="leave_yes"></button></form></dialog>
 <script nonce="__NONCE__">
 "use strict";
 const $ = id => document.getElementById(id);
@@ -136,7 +142,7 @@ async function api(path, body) {
   const r = await fetch("/api/" + path, { method: body === undefined ? "GET" : "POST", headers: { "X-Zincir-Token": token },
     body: body === undefined ? undefined : JSON.stringify(body) });
   if (r.status === 401) { lock(await r.json()); throw new Error(""); }
-  if (!r.ok) throw new Error((await r.json()).error);
+  if (!r.ok) { const d = await r.json(); throw Object.assign(new Error(d.error), { confirm: d.confirm }); }
   return r;
 }
 function lock(texts) {      // anahtar yok, eksik ya da program yeniden başlamış
@@ -276,12 +282,24 @@ const picked = () => [...document.querySelectorAll("#toollist input:checked")].m
 const showTools = () => { $("tools").firstElementChild.textContent = S.tools + " (" + picked().length + ")"; };
 const grow = () => { const t = $("text"); t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; };
 
+// Konuşma cihazdan çıkmadan önce sorulur; kararı sunucu verir (LeavesDevice). Esc ve "Gönderme": hiçbir şey gitmez.
+const mayLeave = text => new Promise(ok => {
+  const d = $("leave"); d.querySelector("p").textContent = text; d.returnValue = "no";
+  d.onclose = () => ok(d.returnValue === "yes"); d.showModal();
+});
 const submit = attempt(async () => {
   const text = $("text").value.trim(); if (busy || !text && !files.length) return;
   setBusy(true);
   let turn = null;
   try {
-    const r = await api("send", { text, files, provider: $("provider").value, model: $("model").value, tools: picked() });
+    const body = { text, files, provider: $("provider").value, model: $("model").value, tools: picked() };
+    let r;
+    try { r = await api("send", body); }
+    catch (e) {
+      if (!e.confirm) throw e;
+      if (!await mayLeave(e.message)) return;
+      r = await api("send", { ...body, confirmed: true });
+    }
     turn = new Turn(text, files.map(f => f.name)); $("text").value = ""; files = []; showFiles(); grow();
     const reader = r.body.getReader(), dec = new TextDecoder(); let rest = "", ended = false;
     for (;;) {
@@ -317,11 +335,11 @@ const start = attempt(async () => {
   state = await (await api("state")).json(); S = state.strings; $("lock").hidden = true; document.body.classList.remove("locked"); document.documentElement.lang = state.language;
   document.querySelectorAll("[data-t]").forEach(n => n.textContent = S[n.dataset.t]);
   document.querySelectorAll("[data-label]").forEach(n => { n.setAttribute("aria-label", S[n.dataset.label]); if ("placeholder" in n) n.placeholder = S[n.dataset.label]; });
-  $("provider").replaceChildren(...state.providers.map(p => { const o = el("option", "", p.name + (p.missing_key ? " (" + S.missing.replace("%s", p.missing_key) + ")" : "")); o.value = p.name; o.disabled = !!p.missing_key; return o; }));
+  $("provider").replaceChildren(...state.providers.map(p => { const o = el("option", "", p.name + (p.missing_key && !p.blocked ? " (" + S.missing.replace("%s", p.missing_key) + ")" : "")); o.value = p.name; o.disabled = p.blocked || !!p.missing_key; return o; }));
   if (first || state.transcript.length) { $("provider").value = state.provider; $("model").value = state.model; }
   else { $("provider").value = keep[0]; $("model").value = keep[1]; }   // yeni sohbet aynı modelle başlar
   $("toollist").replaceChildren(...state.tools.map(t => { const l = el("label"), c = el("input"); c.type = "checkbox"; c.value = t.id; c.checked = t.on; c.onchange = showTools; l.append(c, el("span", "", (t.file ? t.file + ": " : "") + t.names.join(", "))); return l; }), el("p", "", S.tools_note));
-  showTools();
+  showTools(); $("local").hidden = !state.local_only;
   document.querySelectorAll(".turn").forEach(n => n.remove()); $("empty").hidden = state.transcript.length > 0; total(null);
   let turn = null;
   for (const m of state.transcript) {

@@ -10,7 +10,7 @@ import threading
 import pytest
 
 from zincir import tool
-from zincir.testing import Reply
+from zincir.testing import FakeProvider, Reply, use_fake_provider
 from zincir.ui import MAX_DOCUMENT_CHARS, create_server
 
 
@@ -315,3 +315,35 @@ def test_missing_provider_package_is_shown(ui, monkeypatch):
     status, body = c.call("/api/send", {"text": "x", "provider": "openai", "model": "m"})
     assert status == 400 and "pip install zincir[openai]" in body["error"]
     assert c.events()[-1]["ok"]
+
+
+def test_asks_before_the_chat_leaves_the_device(ui, fake):
+    with use_fake_provider(FakeProvider(local=False), name="bulut") as cloud:
+        c = ui()
+        leave = {"text": "devam", "provider": "bulut", "model": "m"}
+        c.events("sır")
+        status, answer = c.call("/api/send", leave)
+        assert status == 409 and answer["confirm"] and "bulut/m" in answer["error"] and not cloud.calls
+        state = c.call("/api/state")[1]
+        assert state["provider"] == "fake" and len(state["transcript"]) == 2  # onaylanmayan mesaj iz bırakmaz
+        assert c.events(**leave, confirmed=True)[-1]["ok"]
+        assert [m.text for m in cloud.calls[0].messages if m.role == "user"] == ["sır", "devam"]
+        assert c.events(**{**leave, "model": "m2"})[-1]["ok"]  # aynı sağlayıcı: yeniden sorulmaz
+        c.events("yerele dön")
+        assert c.call("/api/send", leave)[0] == 409  # arada yerelde yazılanlar buluta ilk kez gidecek
+        c.call("/api/new", {})
+        assert c.events(**leave)[-1]["ok"]  # boş sohbet: gidecek geçmiş yok
+
+
+def test_local_only_page(ui, monkeypatch):
+    monkeypatch.setenv("ZINCIR_LOCAL_ONLY", "1")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-x")
+    with use_fake_provider(FakeProvider(local=False), name="bulut") as cloud:
+        c = ui()
+        state = c.call("/api/state")[1]
+        blocked = {p["name"] for p in state["providers"] if p["blocked"]}
+        assert state["local_only"] and {"bulut", "openai", "anthropic"} <= blocked and not blocked & {"fake", "ollama"}
+        c.events("sır")
+        status, answer = c.call("/api/send", {"text": "x", "provider": "bulut", "model": "m", "confirmed": True})
+        assert status == 400 and "local_only" in answer["error"] and not cloud.calls
+        assert "local_only=True" in c.call("/api/code")[1]["code"]

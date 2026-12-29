@@ -30,6 +30,24 @@ _lock = threading.Lock()  # paralel oturumlar sunucuyu birden çok kez başlatma
 T = TypeVar("T")
 
 
+def is_local_address(url: str) -> bool:
+    """Adres bu cihazı mı gösteriyor (yalnızca adrese bakılır; orada çalışanın isteği başka yere iletip iletmediğine değil)."""
+    return _address(url)[0].lower() in LOCAL_HOSTS
+
+
+def runs_here(host: str | None, model: str, ask_server: bool = True) -> bool:
+    """Model bu cihazda mı çalışıyor: sunucu yerel ve model Ollama'nın bulut modeli değil. ask_server=False yalnızca adrese ve
+    ada bakar; True sunucuya da sorar (ulaşılamazsa ConnectionError)."""
+    if not is_local_address(host or "") or (model and _is_remote({"name": model})):
+        return False
+    if not (model and ask_server):
+        return True
+    known = _request_json(host, "/api/show", {"model": model})
+    names = {model.lower(), f"{model}:latest".lower()}
+    listed = [m for m in _models(host) if str(m["name"]).lower() in names]
+    return not any(_is_remote(m) for m in [{**known, "name": model}, *listed])
+
+
 def is_connection_error(exc: BaseException) -> bool:
     """Sunucuya hiç bağlanılamadı mı. ollama paketi akışlı çağrıda httpx.ConnectError'ı sarmadan verir."""
     return isinstance(exc, ConnectionError) or type(exc).__name__ == "ConnectError"
@@ -106,13 +124,27 @@ def _request(host: str | None, path: str, body: dict | None = None) -> Any:
         connection.close()
 
 
+def _request_json(host: str | None, path: str, body: dict | None = None) -> dict:
+    """_request, her sorunda nedenini söyleyen ConnectionError ile."""
+    try:
+        data = _request(host, path, body)
+        if not isinstance(data, dict):
+            raise TypeError(type(data).__name__)
+    except (OSError, http.client.HTTPException, ValueError, TypeError) as err:
+        raise ConnectionError(t("ollama.no_models", error=f"{type(err).__name__}: {err}")) from err
+    return data
+
+
+def _models(host: str | None) -> list[dict]:
+    try:
+        return sorted(_request_json(host, "/api/tags")["models"], key=lambda m: str(m["name"]))
+    except (KeyError, TypeError) as err:
+        raise ConnectionError(t("ollama.no_models", error=f"{type(err).__name__}: {err}")) from err
+
+
 def _chat_models(host: str | None) -> list[dict]:
     """Yüklü sohbet modelleri (gömme modelleri hariç), en son indirilen önce; bulutta çalışanlar en sonda."""
-    try:
-        models = [m for m in _request(host, "/api/tags")["models"] if not _is_embedder(m)]
-        models.sort(key=lambda m: str(m["name"]))
-    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as err:
-        raise ConnectionError(t("ollama.no_models", error=f"{type(err).__name__}: {err}")) from err
+    models = [m for m in _models(host) if not _is_embedder(m)]
     models.sort(key=lambda m: str(m.get("modified_at") or ""), reverse=True)
     return sorted(models, key=_is_remote)
 
@@ -127,9 +159,9 @@ def _is_remote(model: dict) -> bool:
     return bool(model.get("remote_model") or model.get("remote_host")) or str(model["name"]).endswith("cloud")
 
 
-def installed_models(host: str | None = None) -> list[str]:
-    """Sunucudaki sohbet modelleri (sunucuyu başlatmaz). Sunucuya ulaşılamazsa ConnectionError."""
-    return [str(model["name"]) for model in _chat_models(host)]
+def installed_models(host: str | None = None, local_only: bool = False) -> list[str]:
+    """Sunucudaki sohbet modelleri (sunucuyu başlatmaz); local_only: bulut modelleri olmadan. Ulaşılamazsa ConnectionError."""
+    return [str(model["name"]) for model in _chat_models(host) if not (local_only and _is_remote(model))]
 
 
 def pick_model(host: str | None = None) -> str:

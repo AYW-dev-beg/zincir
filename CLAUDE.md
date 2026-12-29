@@ -64,6 +64,7 @@ Yer tutucular (`{ad}`) iki dilde aynı olmalı; testler denetler.
   `__main__`, `ui` ve `trace_log`'un terminal çıktısı, `api.prompt()`).
 - Araçlar yalnızca adı ya da işlevi verilince modele tanıtılır. Güvenilmeyen turda `approve` yoksa hiç çalışmaz.
 - Kod çalıştırma varsayılan olarak kapalı. `LocalExecutor` güvenlik sınırı değildir, öyleymiş gibi yazma.
+- `local_only`: her model çağrısının hedefi `engine._require_local`'dan geçer. Yeni bir çağrı yolu eklersen onu da geçir.
 - "untrusted" işaretini taşıyan mesaj `meta`'sını koru.
 - `ui` yalnızca 127.0.0.1'i dinler, dışarıdan hiçbir şey yüklemez, API anahtarını sayfaya göndermez.
 - Metin dosyalarında ve alt süreçlerde kodlamayı açıkça UTF-8 ver (Windows'ta varsayılan cp1254 olabilir). JSONL'i
@@ -72,7 +73,7 @@ Yer tutucular (`{ad}`) iki dilde aynı olmalı; testler denetler.
 ## Yazım
 
 - Genel API adları İngilizce; Türkçe takma ad ekleme. Yorum ve docstring'ler Türkçe (hazır araçların docstring'i hariç).
-- Genel API değişirse README ve ilgili örnek de değişir. README'deki Python blokları testte sırayla çalışır;
+- Genel API değişirse README, `llms.txt` ve ilgili örnek de değişir. README'deki Python blokları testte sırayla çalışır;
   çalışmaması gerekenin üstüne `<!-- çalıştırma -->` konur. README'de depo dosyalarına tam GitHub adresiyle bağlan.
 - Yeni davranışa test ekle: `make_session` / `fake` fixture'ları (`tests/conftest.py`) ve `zincir.testing.FakeProvider`.
 

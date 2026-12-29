@@ -382,6 +382,28 @@ MESSAGES: dict[str, dict[str, str]] = {
         'en': "Failed tries",
         'tr': "Başarısız denemeler",
     },
+    'ui.local_only': {
+        'en': "On this device only",
+        'tr': "Yalnızca bu cihazda",
+    },
+    'ui.leave_title': {
+        'en': "Send this chat off your device?",
+        'tr': "Sohbet cihazınızın dışına gönderilsin mi?",
+    },
+    'ui.leave_yes': {
+        'en': "Send",
+        'tr': "Gönder",
+    },
+    'ui.leave_no': {
+        'en': "Don't send",
+        'tr': "Gönderme",
+    },
+    'ui_error.leaves_device': {
+        'en': "{target} does not run on this device. The earlier messages and attached files in this chat will be sent "
+              "along with your new message.",
+        'tr': "{target} bu cihazda çalışmıyor. Bu sohbetteki önceki mesajlar ve eklediğiniz dosyalar, yeni mesajınızla "
+              "birlikte oraya gidecek.",
+    },
     'ui_error.busy': {
         'en': "The previous message is still being answered.",
         'tr': "Önceki mesaj hâlâ cevaplanıyor.",
@@ -722,6 +744,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         'en': "Unknown setting: '{path}' (fields are written with dots, e.g. rag.k, code.timeout)",
         'tr': "Bilinmeyen ayar: '{path}' (alanlar noktayla yazılır, ör. rag.k, code.timeout)",
     },
+    'embed.not_local': {
+        'en': 'Local-only mode is on (local_only): the embedder {name} would send texts off this device. Use OllamaEmbedder.',
+        'tr': 'Yalnızca yerel mod açık (local_only): {name} gömücüsü metinleri bu cihazın dışına gönderir. OllamaEmbedder kullanın.',
+    },
     'embed.unknown': {
         'en': "Unknown rag.embedder: '{name}'. Expected: {expected}",
         'tr': "Bilinmeyen rag.embedder: '{name}'. Beklenen: {expected}",
@@ -975,6 +1001,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     'provider.no_user_message': {
         'en': 'There is no user message to send',
         'tr': 'Gönderilecek kullanıcı mesajı yok',
+    },
+    'provider.not_local': {
+        'en': 'Local-only mode is on (local_only): {target} does not run on this device, so nothing was sent.',
+        'tr': 'Yalnızca yerel mod açık (local_only): {target} bu cihazda çalışmıyor, hiçbir şey gönderilmedi.',
     },
     'provider.package_missing': {
         'en': "The '{package}' package is not installed (pip install zincir[{extra}])",

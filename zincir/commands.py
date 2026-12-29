@@ -134,7 +134,7 @@ def _key_status(session: ChatSession) -> str:
 
 
 _CONFIG_VIEW = (
-    "provider.name", "model", "thinking.enabled", "thinking.show", "thinking.effort", "record", "debug", "stream",
+    "provider.name", "model", "thinking.enabled", "thinking.show", "thinking.effort", "record", "debug", "stream", "local_only",
     "log", "language", "memory.summarize_at", "memory.max_messages", "rag.k", "rag.embedder", "rag.min_vector", "rag.min_rrf",
     "code.policy", "code.executor", "paths.data_dir", "provider.api_keys",
 )

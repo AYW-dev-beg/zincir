@@ -101,6 +101,7 @@ class FakeProvider(Provider):
     auto_json: bool = True  # kuyruk boşken şema istenirse şemaya uyan örnek JSON döndür
     name: str = FAKE_PROVIDER_NAME
     can_disable_thinking: bool = True
+    local: bool = True  # False: bulut sağlayıcısı gibi (local_only engeller)
     calls: list[Call] = field(default_factory=list)
     unloaded: list[str] = field(default_factory=list)
 
