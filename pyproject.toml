@@ -28,10 +28,10 @@ anthropic = ["anthropic>=0.77"]
 gemini = ["google-genai>=1.51"]
 rag = ["numpy>=1.24", "ollama>=0.5.3"]
 schema = ["jsonschema>=4"]  # sözlük olarak verilen JSON şemalarında tam doğrulama (yoksa temel denetim)
-docs = ["pypdf>=4", "python-docx>=1.1"]  # PDF ve Word yükleyicileri
-otel = ["opentelemetry-api>=1.25"]  # izleme kancaları (uygulama kendi SDK/exporter'ını kurar)
+docs = ["pypdf>=7.2.0", "python-docx>=1.1"]  # PDF ve Word yükleyicileri
+otel = ["opentelemetry-api>=1.45.2"]  # izleme kancaları (uygulama kendi SDK/exporter'ını kurar)
 all = ["zincir[ollama,openai,anthropic,gemini,rag,schema,docs,otel]"]
-dev = ["pytest>=8", "opentelemetry-sdk>=1.25"]
+dev = ["pytest>=8", "opentelemetry-sdk>=1.45.2"]
 
 [project.urls]
 Repository = "https://github.com/AYW-dev-beg/zincir"

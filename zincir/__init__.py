@@ -31,7 +31,7 @@ from . import tracing
 from .tool_runner import Tool, ToolRun, tool, tool_settings
 from .messages import ImagePart, Message, TextPart, ThinkingPart, ToolCallPart, ToolResultPart
 
-__version__ = "0.1.5"
+__version__ = "0.1.6"
 
 __all__ = [
     "new_session", "open_session", "list_sessions", "send", "send_stream", "TurnStream", "events", "send_all", "batch",
