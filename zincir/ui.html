@@ -108,7 +108,7 @@ body.locked>:not(#lock){display:none}
 <header>
  <h1>zincir</h1>
  <select id="provider" data-label="provider"></select>
- <select id="pick" data-label="model" hidden></select><input id="model" autocomplete="off" spellcheck="false" autocapitalize="off" data-label="model">
+ <select id="pick" data-label="model" hidden></select><input id="model" autocomplete="off" spellcheck="false" autocapitalize="off" data-label="model" list="names"><datalist id="names"></datalist>
  <span id="local" data-t="local_only" hidden></span>
  <span id="total"></span>
  <button id="code" type="button" data-t="get_code"></button>
@@ -133,7 +133,7 @@ body.locked>:not(#lock){display:none}
 "use strict";
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-let token = location.hash.slice(1), S = {}, state = null, files = [], busy = false;
+let token = location.hash.slice(1), S = {}, state = null, files = [], busy = false, known = [], naming = null;
 const remember = () => { try { localStorage.setItem("zincir", token); } catch {} };
 try { if (token) remember(); else token = localStorage.getItem("zincir") || ""; } catch {}
 history.replaceState(null, "", location.pathname);   // anahtar adres çubuğunda ve geçmişte kalmasın
@@ -292,6 +292,8 @@ const submit = attempt(async () => {
   setBusy(true);
   let turn = null;
   try {
+    await naming;
+    if (known.length && !$("model").value.trim()) throw new Error(S.choose_model);
     const body = { text, files, provider: $("provider").value, model: $("model").value, tools: picked() };
     let r;
     try { r = await api("send", body); }
@@ -312,23 +314,39 @@ const submit = attempt(async () => {
   finally { setBusy(false); if (matchMedia("(pointer:fine)").matches) $("text").focus(); }
 });
 
-// Yüklü modeller biliniyorsa liste, bilinmiyorsa (bulut) yazı kutusu. Seçilen ad her durumda #model'dedir.
-function showModels(list) {
+// Ollama: seçim listesi. Bulut: yazdıkça süzülen kutu; ücretli olduğu için model kendiliğinden seçilmez.
+// Seçilen ad her durumda #model'dedir.
+function showModels(list, standard) {
+  known = list; $("model").placeholder = list.length ? S.choose_model : S.model;
+  $("names").replaceChildren(...list.map(m => { const o = el("option"); o.value = m; return o; }));
+  if ($("provider").value !== "ollama") { $("pick").hidden = true; $("model").hidden = false; return; }
   const typed = $("pick").hidden === false && !$("model").hidden;   // "Başka model" ile elle yazılmış ad korunur
   $("pick").hidden = !list.length; if (!list.length) { $("model").hidden = false; return; }
   const option = (value, text) => { const o = el("option", "", text); o.value = value; return o; };
   $("pick").replaceChildren(...list.map(m => option(m, m)), option("", S.other_model));
   const want = $("model").value, found = list.find(m => m === want || m === want + ":latest");
-  $("model").hidden = !typed; $("pick").value = typed ? "" : found || list[0];
+  $("pick").value = typed ? "" : found || (list.includes(standard) ? standard : "");   // "" -> yalnızca bulut modeli var: kullanıcı seçer
   if (!typed) $("model").value = $("pick").value;
+  $("model").hidden = !!$("pick").value;
 }
 async function models() {
-  const p = $("provider").value; if (p !== "ollama") return showModels([]);
-  $("pick").replaceChildren(el("option", "", S.finding_models)); $("pick").hidden = false; $("model").hidden = true; $("pick").disabled = true;
-  let list = [];
-  try { list = (await (await api("models", { provider: p })).json()).models; if (!list.length) problem(S.no_models); }
-  finally { $("pick").disabled = busy; if ($("provider").value === p) showModels(list); }
+  const p = $("provider").value, local = p === "ollama";
+  showModels([]);
+  if (local) { $("pick").replaceChildren(el("option", "", S.finding_models)); $("pick").hidden = false; $("model").hidden = true; $("pick").disabled = true; }
+  else $("model").placeholder = S.finding_models;
+  let found = { models: [] };
+  try { found = await (await api("models", { provider: p })).json(); if (local && !found.models.length) problem(S.no_models); }
+  finally { if (local) $("pick").disabled = busy; if ($("provider").value === p) showModels(found.models, found.default); }
 }
+// "sonet 5.6" -> "claude-sonnet-5-6": kutuda tam ad görünür, gönderilen de odur. Emin olunamazsa yazılan kalır.
+async function matchName() {
+  const p = $("provider").value, name = $("model").value.trim(); if (!name || !known.length || known.includes(name)) return;
+  try {
+    const { match } = await (await api("models", { provider: p, name })).json();
+    if (match && $("provider").value === p && $("model").value.trim() === name) $("model").value = match;
+  } catch {}
+}
+$("model").onchange = () => { naming = matchName(); };
 $("pick").onchange = () => { const other = !$("pick").value; $("model").hidden = !other; $("model").value = $("pick").value; if (other) $("model").focus(); };
 const start = attempt(async () => {
   const first = !state, keep = [$("provider").value, $("model").value];

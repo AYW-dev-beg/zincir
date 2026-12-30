@@ -10,10 +10,12 @@ sayfaya gönderilmez. Çekirdek bu modülü bilmez; silinirse yalnızca `zincir 
 from __future__ import annotations
 
 import base64
+import difflib
 import hmac
 import json
 import os
 import queue
+import re
 import secrets
 import tempfile
 import threading
@@ -25,7 +27,10 @@ from typing import Any, Callable, Iterable
 
 from .api import new_session, send
 from .documents import load_file
-from .engine import available_providers, expand_tools, make_config, provider_needs_key, provider_settings, runs_locally, to_tools
+from .engine import (
+    available_providers, default_model, expand_tools, get_provider, make_config, provider_needs_key, provider_settings,
+    runs_locally, to_tools,
+)
 from .events import Notice, Status, TextDelta, ThinkingDelta, ToolCalled, ToolFinished
 from .i18n import resolve_language, t, use_language
 from .i18n_messages import MESSAGES
@@ -50,6 +55,35 @@ class LeavesDevice(RuntimeError):
     """Önceki konuşma ilk kez cihaz dışındaki bu hedefe gidecek; sayfa onay sorar ve confirmed=true ile yeniden gönderir."""
 
 
+def match_model(text: str, models: Iterable[str]) -> str:
+    """Yaklaşık yazılan model adı -> listedeki ad: "sonet 5.6" -> "claude-sonnet-5-6". Tek aday kalmazsa "".
+
+    Sürüm numaraları birebir tutmalıdır (yanlış model yanlış ücrettir); harflerde küçük yazım hatası kabul edilir.
+    """
+    def split(name: str) -> tuple[list[str], list[str]]:
+        name = re.sub(r"[-@](\d{8}|\d{4}-\d{2}-\d{2}|latest)$", "", name.lower())  # tarihli sürüm aynı modeldir
+        return re.findall(r"[^\W\d_]+", name), re.findall(r"\d+", name)
+
+    def alike(word: str, other: str) -> bool:
+        return word == other or (min(len(word), len(other)) >= 4 and difflib.SequenceMatcher(None, word, other).ratio() >= 0.8)
+
+    names = list(models)
+    same = next((name for name in names if name.lower() == text.strip().lower()), "")
+    words, numbers = split(text.strip())
+    if same or not words:
+        return same
+    found = []
+    for name in names:
+        have, versions = split(name)
+        if (versions == numbers or not numbers) and all(any(alike(w, h) for h in have) for w in words):
+            found.append((len(have) - len(words), have, versions, len(name), name))
+    if not found or (not numbers and len({tuple(f[2]) for f in found}) > 1):  # sürüm yazılmadı, birden çok sürüm var
+        return ""
+    closest = min(f[0] for f in found)
+    best = [f for f in found if f[0] == closest]
+    return min(best, key=lambda f: f[3])[4] if len({(*f[1], *f[2]) for f in best}) == 1 else ""
+
+
 class UiApp:
     """Arayüzün durumu: tek oturum, ekrandaki konuşma ve bekleyen araç onayı. HTTP'den bağımsızdır."""
 
@@ -63,6 +97,7 @@ class UiApp:
         self.turns: list[dict] = []  # "Kodu al" için gönderilen girdiler
         self.used_tools: list[int] = []
         self._always: set[str] = set()
+        self._listed: dict[str, list[str]] = {}  # bulut sağlayıcısı -> model listesi (program açıkken bir kez alınır)
         self._pending: dict[str, tuple[threading.Event, dict]] = {}
         self._cancel = threading.Event()
         self._busy = threading.Lock()
@@ -96,13 +131,32 @@ class UiApp:
                       for i, e in enumerate(self.tools)],
         }
 
-    def models(self, provider: str) -> list[str]:
-        """Ollama'da yüklü modeller; sunucu kapalıysa sohbetteki gibi başlatılır. Diğer sağlayıcılarda boş (ad yazılır).
-        Ollama'ya ulaşılamazsa nedenini söyleyen ConnectionError."""
-        if provider != "ollama":
-            return []
-        settings = provider_settings(self.cfg, provider)
+    def models(self, provider: str, name: str = "") -> dict:
+        """models: seçilebilecek modeller (Ollama'da yüklü olanlar, bulutta sağlayıcının listesi; [] -> ad yazılır),
+        default: ad boşken kullanılacak model, match: yaklaşık yazılan name'in karşılığı. Ulaşılamazsa ConnectionError."""
+        found = self._ollama_models() if provider == "ollama" else self._cloud_models(provider)
+        return {"models": found, "default": default_model(self.cfg, provider) if found else "",
+                "match": match_model(name, found) if name else ""}
+
+    def _ollama_models(self) -> list[str]:
+        """Sunucu kapalıysa sohbetteki gibi başlatılır."""
+        settings = provider_settings(self.cfg, "ollama")
         return with_auto_start(lambda: installed_models(settings.base_url, self.cfg.local_only), settings.base_url, settings.auto_start)
+
+    def _cloud_models(self, provider: str) -> list[str]:
+        if self.cfg.local_only and not runs_locally(self.cfg, provider, ask_server=False):
+            return []  # listeyi istemek de cihazdan çıkmaktır
+        if provider not in self._listed:
+            try:
+                found = get_provider(provider, provider_settings(self.cfg, provider)).list_models()
+            except ImportError:  # sağlayıcı paketi eksik: ad yazmak da işe yaramaz
+                raise
+            except RuntimeError as err:  # ProviderError: ağ, anahtar, zaman aşımı
+                raise ConnectionError(t("ui_error.no_list", error=err)) from err
+            if not found:
+                return []
+            self._listed[provider] = found
+        return self._listed[provider]
 
     # ── tur ──
     def send(self, data: dict) -> Callable[[float], Any]:
@@ -387,7 +441,11 @@ class _Handler(BaseHTTPRequestHandler):
         app = self.server.app
         self._serve({"/api/send": self._send_turn, "/api/approve": lambda: app.answer(self._body()),
                      "/api/cancel": lambda: self._without_body(app.cancel), "/api/new": lambda: self._without_body(app.reset),
-                     "/api/models": lambda: {"models": app.models(str(self._body().get("provider")))}})
+                     "/api/models": self._models})
+
+    def _models(self) -> dict:
+        body = self._body()
+        return self.server.app.models(str(body.get("provider")), str(body.get("name") or ""))
 
     def _serve(self, routes: dict[str, Callable[[], Any]]) -> None:
         with use_language(self.server.app.language):

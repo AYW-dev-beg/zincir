@@ -408,6 +408,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         'en': "The previous message is still being answered.",
         'tr': "Önceki mesaj hâlâ cevaplanıyor.",
     },
+    'ui_error.no_list': {
+        'en': 'The model list could not be loaded; you can type the model name. {error}',
+        'tr': 'Model listesi alınamadı; model adını yazabilirsiniz. {error}',
+    },
     'ui_error.forbidden': {
         'en': "This request did not come from the zincir page.",
         'tr': "Bu istek zincir sayfasından gelmedi.",
@@ -475,6 +479,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     'ui.other_model': {
         'en': 'Another model...',
         'tr': 'Başka model yaz...',
+    },
+    'ui.choose_model': {
+        'en': 'Choose or type a model',
+        'tr': 'Model seçin ya da yazın',
     },
     'ui.finding_models': {
         'en': 'Looking for models...',

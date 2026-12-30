@@ -28,6 +28,7 @@ from .messages import (
 
 _NS_PER_SEC = 1_000_000_000.0
 DEFAULT_TIMEOUT = 120.0
+LIST_TIMEOUT = 10.0  # model listesi: sayfa uzun beklemesin
 
 
 class ProviderError(RuntimeError):
@@ -329,6 +330,25 @@ class Provider(ABC):
         """Model adı hiçbir yerde verilmediğinde kullanılacak model; "" -> yok, kullanıcı vermeli."""
         return ""
 
+    def list_models(self) -> List[str]:
+        """Sağlayıcının sunduğu sohbet modelleri, biliniyorsa yeniden eskiye (ağ isteği); [] -> liste yok, ad yazılır."""
+        return []
+
+
+# Sohbette kullanılamayan modeller; sağlayıcı türü bildirmediğinde addan anlaşılır
+_NOT_CHAT = re.compile(r"embed|whisper|\btts\b|dall-e|moderation|transcribe|translate|realtime|image|audio|\bsora|\bveo|"
+                       r"davinci|babbage|turbo-instruct|rerank|prompt-guard")
+
+
+def _is_chat_model(item: Dict[str, Any]) -> bool:
+    """/models satırı sohbet modeli mi: Together "type", Mistral "capabilities", OpenRouter "architecture" bildirir."""
+    if item.get("type") in ("image", "embedding", "moderation", "rerank", "audio", "video", "transcribe"):
+        return False
+    if (item.get("capabilities") or {}).get("completion_chat") is False:
+        return False
+    outputs = (item.get("architecture") or {}).get("output_modalities")
+    return (not outputs or "text" in outputs) and not _NOT_CHAT.search(str(item.get("id")).lower())
+
 
 def _wrap_ollama_error(exc: Exception, model: str = "", host: Optional[str] = None) -> Optional[ProviderError]:
     if isinstance(exc, ProviderError):
@@ -619,6 +639,16 @@ class OpenAICompatibleProvider(Provider):
             http_client=openai.DefaultHttpxClient(**_http_hooks()),
         )
 
+    def list_models(self) -> List[str]:
+        try:  # SDK'nın models.list()'i Together'ın düz listesini okuyamaz: ham cevap alınır
+            found = self._sdk.with_options(timeout=LIST_TIMEOUT, max_retries=0).get("/models", cast_to=object)
+        except Exception as exc:
+            raise self._wrap_error(exc, "") from exc
+        rows = found.get("data") if isinstance(found, dict) else found
+        rows = [row for row in rows or [] if isinstance(row, dict) and row.get("id") and _is_chat_model(row)]
+        rows.sort(key=lambda row: _num(row, "created") or 0, reverse=True)
+        return list(dict.fromkeys(str(row["id"]) for row in rows))
+
     # ── istek ──
     def _is_reasoning_model(self, model: str) -> bool:
         pattern = self.spec.reasoning_pattern
@@ -882,6 +912,12 @@ class AnthropicProvider(Provider):
             kwargs["base_url"] = settings.base_url
         self._sdk = anthropic.Anthropic(**kwargs)
 
+    def list_models(self) -> List[str]:
+        try:
+            return [m.id for m in self._sdk.with_options(timeout=LIST_TIMEOUT, max_retries=0).models.list(limit=1000)]
+        except Exception as exc:
+            raise self._wrap_error(exc, "") from exc
+
     @staticmethod
     def thinking_mode(model: str, think: Any) -> Optional[str]:
         if ThinkingOptions.coerce(think).enabled is not True:
@@ -1116,6 +1152,14 @@ class GeminiProvider(Provider):
         if "client_args" in types.HttpOptions.model_fields:  # eski SDK'da yok: iptal ilk parçayı bekler
             http["client_args"] = _http_hooks()
         self._sdk = genai.Client(api_key=settings.api_key, http_options=types.HttpOptions(**http))
+
+    def list_models(self) -> List[str]:
+        try:
+            found = list(self._sdk.models.list(config={"page_size": 1000, "http_options": {"timeout": int(LIST_TIMEOUT * 1000)}}))
+        except Exception as exc:
+            raise self._wrap_error(exc, "") from exc
+        names = [str(m.name).split("/")[-1] for m in found if "generateContent" in (getattr(m, "supported_actions", None) or ["generateContent"])]
+        return [name for name in names if not _NOT_CHAT.search(name.lower())]
 
     def build_request(self, model, messages, options=None, think=None):
         types = self._types

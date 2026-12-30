@@ -43,6 +43,17 @@ def server():
             self.end_headers()
             self.wfile.write(body)
 
+        def do_GET(self):
+            state.headers.append(self.headers)
+            state.requests.append((self.path, None))
+            status, answer = state.replies.pop(0)
+            body = json.dumps(answer).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         def log_message(self, *args): ...
 
     httpd = HTTPServer(("127.0.0.1", 0), Handler)
@@ -395,6 +406,36 @@ def test_client_still_works_after_abort(silent, server):
     for _ in range(2):
         r = s.send("?", cancel=threading.Event(), use_rag=False)
         assert r.ok and r.text == "Al." and r.warnings == [], (r.error, r.warnings)
+
+
+# ── model listesi ──
+def _openai_rows(*rows):
+    return {"object": "list", "data": [{"object": "model", **row} for row in rows]}
+
+
+@pytest.mark.parametrize("name, package, reply, expected", [
+    ("openai", "openai", _openai_rows({"id": "eski", "created": 1}, {"id": "text-embedding-3-small", "created": 3},
+                                      {"id": "gpt-4o-mini-tts", "created": 3}, {"id": "yeni", "created": 2}), ["yeni", "eski"]),
+    ("together", "openai", [{"id": "a", "type": "chat"}, {"id": "b", "type": "image"}], ["a"]),  # düz liste
+    ("mistral", "openai", _openai_rows({"id": "a", "capabilities": {"completion_chat": True}},
+                                       {"id": "b", "capabilities": {"completion_chat": False}}), ["a"]),
+    ("openrouter", "openai", _openai_rows({"id": "x/a", "architecture": {"output_modalities": ["text"]}},
+                                          {"id": "x/b", "architecture": {"output_modalities": ["image"]}}), ["x/a"]),
+    ("anthropic", "anthropic", {"data": [{"type": "model", "id": i, "display_name": i, "created_at": "2026-01-01T00:00:00Z"} for i in "ab"],
+                                "has_more": False, "first_id": "a", "last_id": "b"}, ["a", "b"]),
+    ("gemini", "google.genai", {"models": [
+        {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-embedding-001", "supportedGenerationMethods": ["embedContent"]},
+        {"name": "models/gemini-2.5-flash-image", "supportedGenerationMethods": ["generateContent"]}]}, ["gemini-3.8-flash"]),
+])
+def test_list_models(server, name, package, reply, expected):
+    pytest.importorskip(package)
+    provider = new_session(name, "m", api_key="x", base_url=server.url).assistant.provider
+    server.replies = [(200, reply), (401, {"error": {"message": "anahtar geçersiz", "type": "x", "code": 401}})]
+    assert provider.list_models() == expected
+    with pytest.raises(providers.ProviderAuthError):
+        provider.list_models()
+    assert len(server.requests) == 2 and all("models" in path for path, _ in server.requests)
 
 
 # ── adaptörün gönderdiği bütün parametreleri SDK kabul ediyor mu (pyproject.toml'daki alt sınırlar buna dayanır) ──

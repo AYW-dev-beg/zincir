@@ -97,7 +97,8 @@ olanlardan en son indirileni seçilir (`s.model`). Yeni model indirince seçim d
 zincir ui                          # araçlarla: zincir ui --tools araclar.py
 ```
 
-Sohbet, dosya ve görsel ekleme, model ve araç seçimi, araç onayı, her adımın süresi ve maliyeti tek sayfada. **Kodu al**,
+Sohbet, dosya ve görsel ekleme, model ve araç seçimi, araç onayı, her adımın süresi ve maliyeti tek sayfada. Model listesi sağlayıcının kendisinden gelir
+(bulut sağlayıcısını seçince API anahtarınızla istenir, sohbet gönderilmez); adı yaklaşık da yazabilirsiniz: `sonet 5.6`. **Kodu al**,
 sohbeti yineleyen bir `main.py` verir. Ek paket gerekmez ve sayfa dışarıdan hiçbir şey yüklemez: Ollama ile internetsiz
 çalışır. Bellek azsa (telefon) bağlam penceresini küçültün: `zincir ui --context 4096`.
 Tek kullanıcı içindir, yalnızca bu cihazdan açılır (telefonda Termux dahil); sayfa kod isterse terminalde yazar. Belgelerin metni doğrudan mesaja eklenir (dosya başına

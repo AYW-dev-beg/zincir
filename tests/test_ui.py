@@ -10,8 +10,9 @@ import threading
 import pytest
 
 from zincir import tool
+from zincir.providers import ProviderTimeout
 from zincir.testing import FakeProvider, Reply, use_fake_provider
-from zincir.ui import _END, MAX_DOCUMENT_CHARS, create_server
+from zincir.ui import _END, MAX_DOCUMENT_CHARS, create_server, match_model
 
 
 @pytest.fixture
@@ -264,10 +265,61 @@ def ollama(monkeypatch):
 
 def test_models_are_listed_and_server_is_started(ui, ollama, monkeypatch):
     from zincir import ollama_server
+    from zincir.ollama_server import pick_model
 
     monkeypatch.setattr(ollama_server, "ensure_running", ollama)
-    assert ui().call("/api/models", {"provider": "ollama"}) == (200, {"models": ["gemma3:1b", "qwen3:1.7b"]})
-    assert ui().call("/api/models", {"provider": "openai"}) == (200, {"models": []})
+    assert ui().call("/api/models", {"provider": "ollama"}) == (200, {
+        "models": ["gemma3:1b", "qwen3:1.7b"], "default": pick_model(), "match": ""})
+    assert ui().call("/api/models", {"provider": "ollama", "name": "gema3 1b"})[1]["match"] == "gemma3:1b"
+    monkeypatch.setenv("ZINCIR_LOCAL_ONLY", "1")
+    assert ui().call("/api/models", {"provider": "fake"}) == (200, {"models": [], "default": "", "match": ""})
+
+
+def test_ollama_default_is_the_one_the_library_picks(ui, monkeypatch):
+    from zincir import ollama_server, ui as page
+
+    monkeypatch.setattr(page, "installed_models", lambda *a: ["a:cloud", "b:1b"])
+    monkeypatch.setattr(ollama_server, "pick_model", lambda *a: "b:1b")
+    assert ui().call("/api/models", {"provider": "ollama"})[1]["default"] == "b:1b"
+    c = ui()
+    c.app.cfg.provider.models["ollama"] = "c:1b"
+    assert c.call("/api/models", {"provider": "ollama"})[1]["default"] == "c:1b"
+
+
+def test_cloud_models(ui, monkeypatch):
+    """Liste bir kez istenir; hata nedeniyle söylenir ve sonra yeniden denenir; local_only iken istek hiç gitmez."""
+    calls, answers = [], [ProviderTimeout("süre doldu"), ["claude-sonnet-5-6", "claude-opus-5-6"]]
+
+    def list_models():
+        calls.append(1)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    with use_fake_provider(FakeProvider(local=False), name="bulut") as cloud:
+        cloud.list_models = list_models
+        c = ui()
+        status, body = c.call("/api/models", {"provider": "bulut"})
+        assert status == 400 and "süre doldu" in body["error"] and "yazabilirsiniz" in body["error"]
+        c.app.cfg.provider.models["bulut"] = "claude-opus-5-6"
+        assert c.call("/api/models", {"provider": "bulut"}) == (200, {
+            "models": ["claude-sonnet-5-6", "claude-opus-5-6"], "default": "claude-opus-5-6", "match": ""})
+        assert c.call("/api/models", {"provider": "bulut", "name": "sonet 5.6"})[1]["match"] == "claude-sonnet-5-6"
+        assert len(calls) == 2
+        monkeypatch.setenv("ZINCIR_LOCAL_ONLY", "1")
+        assert ui().call("/api/models", {"provider": "bulut"})[1]["models"] == [] and len(calls) == 2
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("sonet 5.6", "claude-sonnet-5-6"), ("Claude Sonnet 5.6", "claude-sonnet-5-6"), ("CLAUDE-OPUS-5-6", "claude-opus-5-6"),
+    ("haiku", "claude-haiku-5-5"), ("haiku 4.5", ""), ("sonnet", ""), ("5.6", ""), ("claude 5.6", ""), ("sonnet 5", "claude-sonnet-5"),
+    ("sonnet 4.5", "claude-sonnet-4-5-20250929"), ("gpt 5", "gpt-5"), ("gpt5 mini", "gpt-5-mini"), ("gpt 4o", "gpt-4o"),
+    ("gpt 6", ""), ("bambaşka", ""), (" ", ""),
+])
+def test_approximate_model_names(text, expected):
+    models = ["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5", "claude-sonnet-5", "claude-sonnet-4-5-20250929",
+              "gpt-5-2025-08-07", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4o", "gpt-4o-mini"]
+    assert match_model(text, models) == expected
 
 
 def test_models_error_says_why(ui, ollama, monkeypatch):
