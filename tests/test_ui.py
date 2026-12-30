@@ -361,3 +361,10 @@ def test_reader_stays_on_its_own_turn(ui):
     while not (isinstance(event := second(5), dict) and event["type"] == "done"):
         pass
     assert event["text"] == "iki"
+
+
+def test_rejected_upload_still_gets_the_reason(ui):
+    """Gövde okunmadan kapatılsaydı istemci 401 yerine kopmuş bağlantı görürdü."""
+    c = ui()
+    status, answer = c.call("/api/send", {"text": "x" * 5_000_000}, headers={"X-Zincir-Token": None})
+    assert status == 401 and answer["error"]
