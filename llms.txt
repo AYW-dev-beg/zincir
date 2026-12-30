@@ -197,6 +197,7 @@ with use_fake_provider(FakeProvider(["fixed answer"])):
 - `s.chat(...)`, `s.ask(...)`, `s.run(...)` and `Agent` do not exist. Use `s.send(...)`.
 - `send` returns a result object, not a string: use `r.text`.
 - Do not wrap `send` in try/except to catch model errors; check `r.ok`.
+- A reply cut off at the token limit still has `r.ok` True, with a note in `r.warnings`. Raise `max_output_tokens`.
 - Do not use one session from several threads. Use `batch` or separate sessions.
 - Running code written by the model is off by default. Do not turn it on unless the user asks; read SECURITY.md first.
 

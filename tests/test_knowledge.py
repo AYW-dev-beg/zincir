@@ -362,3 +362,43 @@ def test_sync_keeps_embedded_version_of_unreadable_file(tmp_path):
 def test_list_file_with_bom(tmp_path):
     (tmp_path / "liste.txt").write_text("\ufeffa.md\n", encoding="utf-8")
     assert read_doc_list(str(tmp_path / "liste.txt")) == [str(tmp_path / "a.md")]
+
+
+def test_parallel_sessions_share_list_file_kb(fake, tmp_path, monkeypatch):
+    """batch: belgeler bir kez gömülür ve her soru belgeyle cevaplanır (geçici dosyalar çakışmaz)."""
+    import time
+
+    from zincir import batch, embeddings
+
+    documents = []
+
+    def embed(self, texts, kind="document"):
+        if kind == "document":
+            documents.append(len(texts))
+            time.sleep(0.05)  # diğer oturumlar da bu sırada başlasın
+        return HashEmbedder().embed(texts, kind)
+
+    monkeypatch.setattr(embeddings.OllamaEmbedder, "embed", embed)
+    data = tmp_path / "data"
+    data.mkdir(exist_ok=True)
+    (data / "iade.txt").write_text("iade süresi 14 gün", encoding="utf-8")
+    (data / "load_files_to_rag.txt").write_text("iade.txt\n", encoding="utf-8")
+    results = batch(["iade süresi kaç gün"] * 8, "fake", "m", concurrency=8)
+    assert all(r.ok and not r.warnings for r in results) and documents == [1]
+    assert all("14 gün" in call.messages[-1].text for call in fake.calls)
+    assert [f.name for f in (data / "rag_kb").glob("*.tmp")] == []
+
+
+def test_missing_file_inside_rag_is_reported(make_session, tmp_path, monkeypatch):
+    """Liste dosyası varken başka bir dosyanın eksikliği "RAG kapalı" sanılmaz."""
+    from zincir import knowledge
+
+    (tmp_path / "data").mkdir(exist_ok=True)
+    (tmp_path / "data" / "load_files_to_rag.txt").write_text("a.txt\n", encoding="utf-8")
+
+    def broken(cfg, report=None):
+        raise FileNotFoundError("eksik.bin")
+
+    monkeypatch.setattr(knowledge, "kb_from_list_file", broken)
+    r = make_session("cevap").send("soru")
+    assert r.ok and any("eksik.bin" in w for w in r.warnings)

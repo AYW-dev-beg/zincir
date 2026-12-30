@@ -427,7 +427,7 @@ s = new_session("openai", "gpt-5-mini", config=cfg)
 
 | Bölüm | İçinde |
 |---|---|
-| `provider` | etkin sağlayıcı/model, varsayılan modeller, anahtarlar, adresler, fiyatlar |
+| `provider` | etkin sağlayıcı/model, varsayılan modeller, anahtarlar, adresler, zaman aşımı, fiyatlar |
 | `gen`, `thinking`, `ollama` | sıcaklık ve benzeri üretim ayarları, düşünme, Ollama'ya özel ayarlar |
 | `memory` | özetleme eşiği, bağlam penceresi, kayıttan yüklenecek mesaj sayısı |
 | `rag` | parça sayısı, eşikler, gömücü, belgelere güven |
@@ -500,6 +500,11 @@ Miras gerekmez; metotların uyması yeterlidir. Arayüzler tek dosyada: `zincir/
 - **Maliyet tahmindir.** Fiyatlar pakete gömülü `prices.json`'dan gelir; `python tools/update_prices.py` ile yenilenir,
   kendi fiyatınız önceliklidir. Tutar özetleme, düzeltme ve yeniden denemeleri de kapsar; zaman aşımına uğrayan ya da
   yarıda kesilen çağrılar sayılamaz (sağlayıcı token bildirmez; kesilmede `r.metrics.estimated` True olur).
+- **Token sınırında kesilen cevap başarılı sayılır** (`r.ok` True), ama `r.warnings`'e uyarı yazılır. Sınır:
+  `gen={"max_output_tokens": ...}`.
+- **Zaman aşımı** `provider={"timeout": 300}` ile değişir (saniye, yeni veri gelmeden en fazla bekleme). Varsayılan bulutta
+  120'dir; Ollama'da sınır yoktur, çünkü modelin belleğe yüklenmesi uzun sürebilir.
+- **İptal beklemez**, ama sağlayıcı isteği ilk parça gelene kadar arka planda sürebilir.
 - **`/clear`, `/model` gibi komutlar kodda kapalıdır**; istenirse `send(..., allow_commands=True)`.
 - **Ollama modeli son cevaptan sonra 5 dakika bellekte kalır**, model değişince hemen boşaltılır. Her cevaptan sonra
   boşaltmak için: `ollama={"keep_alive": 0}`.

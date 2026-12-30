@@ -585,6 +585,8 @@ class BaseEngine:
                                                   think=ThinkingOptions(enabled=False)):
                     pieces.append(event.content)
                     usage = event.usage or usage
+                    if event.truncated:
+                        self._emit("warn", t("stream.truncated", phase="summary"))
                 if usage is not None:
                     tracing.set_attributes(current, {"gen_ai.usage.input_tokens": usage.prompt_tokens,
                                                      "gen_ai.usage.output_tokens": usage.generation_tokens})

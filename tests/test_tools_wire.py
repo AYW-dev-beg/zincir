@@ -235,3 +235,77 @@ def test_ollama(server, monkeypatch):
     assert second["messages"][-1] == {"role": "tool", "tool_name": "hava", "content": "Ankara: yağmurlu"}
     assert second["messages"][-2]["thinking"] == "bakayım"
     assert second["messages"][-2]["tool_calls"][0]["function"] == {"name": "hava", "arguments": {"sehir": "Ankara"}}
+
+
+# ── token sınırında kesilen cevap: her sağlayıcının kendi bitiş nedeni ──
+def _warned(r):
+    assert r.ok and r.text == "Yar", (r.error_kind, r.error)
+    return any("max_output_tokens" in w for w in r.warnings)
+
+
+@pytest.mark.parametrize("finish, expected", [("length", True), ("stop", False)])
+def test_openai_truncated(server, finish, expected):
+    pytest.importorskip("openai")
+    chunk = {"id": "1", "object": "chat.completion.chunk", "created": 1, "model": "m",
+             "choices": [{"index": 0, "delta": {"content": "Yar"}, "finish_reason": finish}]}
+    server.replies = [sse(chunk)]
+    s = new_session("openai", "gpt-5-mini", api_key="x", base_url=server.url)
+    assert _warned(s.send("?", use_rag=False)) is expected
+
+
+@pytest.mark.parametrize("reason, expected", [("max_tokens", True), ("end_turn", False)])
+def test_anthropic_truncated(server, reason, expected):
+    pytest.importorskip("anthropic")
+    server.replies = [sse(
+        {"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant", "model": "c", "content": [],
+                                              "stop_reason": None, "stop_sequence": None,
+                                              "usage": {"input_tokens": 1, "output_tokens": 1}}},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Yar"}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": reason, "stop_sequence": None}, "usage": {"output_tokens": 1}},
+        {"type": "message_stop"}, named=True)]
+    s = new_session("anthropic", "claude-haiku-5-5", api_key="x", base_url=server.url)
+    assert _warned(s.send("?", use_rag=False)) is expected
+
+
+@pytest.mark.parametrize("reason, expected", [("MAX_TOKENS", True), ("STOP", False)])
+def test_gemini_truncated(server, reason, expected):
+    pytest.importorskip("google.genai")
+    server.replies = [sse({"candidates": [{"content": {"role": "model", "parts": [{"text": "Yar"}]}, "finishReason": reason}]})]
+    s = new_session("gemini", "gemini-2.5-flash", api_key="x", base_url=server.url)
+    assert _warned(s.send("?", use_rag=False)) is expected
+
+
+@pytest.mark.parametrize("reason, expected", [("length", True), ("stop", False)])
+def test_ollama_truncated(server, reason, expected):
+    pytest.importorskip("ollama")
+    server.replies = [json.dumps({"model": "m", "created_at": "2026-01-01T00:00:00Z", "done": True, "done_reason": reason,
+                                  "message": {"role": "assistant", "content": "Yar"}}) + "\n"]
+    s = new_session("ollama", "qwen3", base_url=server.url)
+    assert _warned(s.send("?", use_rag=False)) is expected
+
+
+def test_timeout_setting_reaches_sdk():
+    from zincir.settings import make_config
+
+    for name, package in (("openai", "openai"), ("anthropic", "anthropic"), ("ollama", "ollama")):
+        pytest.importorskip(package)
+        s = new_session(name, "m", api_key="x", config=make_config(provider={"timeout": 7}))
+        provider = s.assistant.provider
+        if name == "ollama":
+            assert provider._client()._client.timeout.read == 7
+        else:
+            assert provider._sdk.timeout == 7
+
+
+def test_ollama_timeout_is_reported():
+    pytest.importorskip("ollama")
+    import socket
+
+    from zincir.settings import make_config
+
+    with socket.create_server(("127.0.0.1", 0)) as silent:  # bağlantıyı kabul eder, cevap vermez
+        url = f"http://127.0.0.1:{silent.getsockname()[1]}"
+        r = new_session("ollama", "m", base_url=url, config=make_config(provider={"timeout": 0.3})).send("?", use_rag=False)
+    assert r.error_kind == "timeout" and r.retryable

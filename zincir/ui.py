@@ -123,17 +123,18 @@ class UiApp:
         except BaseException:
             self._busy.release()
             raise
-        self._cancel, self._events = threading.Event(), queue.Queue()
+        events: queue.Queue = queue.Queue()  # yerel: okuyucu, sonra başlayan turun kuyruğuna geçmesin
+        self._cancel, self._events = threading.Event(), events
         self.used_tools = chosen
         self.turns.append(turn)
         self.transcript.append({"role": "user", "text": text, "files": turn["images"] + turn["documents"]})
         for message in notices:
-            self._events.put(Notice("warn", message))
+            events.put(Notice("warn", message))
         kwargs = {"tools": tools, "use_rag": not turn["documents"]}
         if turn["documents"]:
             kwargs["trusted"] = False  # yüklenen dosya gizli talimat taşıyabilir
         threading.Thread(target=self._run, args=(parts, kwargs), name="zincir-ui-turn", daemon=True).start()
-        return lambda timeout: self._events.get(timeout=timeout)
+        return lambda timeout: events.get(timeout=timeout)
 
     def _run(self, parts: list, kwargs: dict) -> None:
         events = self._events

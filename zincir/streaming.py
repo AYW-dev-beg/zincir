@@ -1,17 +1,75 @@
 """Sağlayıcı akışını tüketme: parçalar olay olarak iletilir, ekrana bir şey basılmaz.
 
-İptal (ctx.cancel) her parçadan önce denetlenir; akış yarıda koparsa o ana kadar gelen metin korunur.
+İptal (ctx.cancel) parça beklenirken de denetlenir; akış yarıda koparsa o ana kadar gelen metin korunur.
 on_content/on_thinking yalnızca "answer" ve "recovery" akışlarında çağrılır (kod düzeltmesi, şema onarımı hariç).
 """
 from __future__ import annotations
 
-from typing import Callable
+import contextvars
+import queue
+import threading
+from typing import Any, Callable, Iterator
 
 from . import tracing
 from .context import CallContext
 from .events import StreamEnd, TextDelta, ThinkingDelta
 from .i18n import t
 from .messages import Message
+
+
+_POLL_SEC = 0.05  # parça beklerken iptal bu aralıkla denetlenir
+_CANCELLED = object()
+_END = object()
+
+
+class _CancellableStream:
+    """Akışı ayrı bir thread'de okur; böylece sağlayıcı ilk parçayı hazırlarken (model yükleme, uzun istem) iptal beklemez.
+
+    Parçalar istendikçe tek tek okunur, önden okuma yoktur. Python'da süren bir ağ okuması dışarıdan kesilemez: iptalde
+    çağıran hemen döner, thread süren okuma bitince (ilk parça ya da zaman aşımı) bağlantıyı kapatır.
+    """
+
+    def __init__(self, events: Iterator[Any], cancelled: Callable[[], bool]):
+        self._events, self._cancelled = events, cancelled
+        self._requests: queue.SimpleQueue = queue.SimpleQueue()  # True: sıradaki parça, False: kapat
+        self._results: queue.SimpleQueue = queue.SimpleQueue()  # (parça | _END, hata)
+        context = contextvars.copy_context()  # dil ve izleme bağlamı
+        threading.Thread(target=context.run, args=(self._work,), name="zincir-stream", daemon=True).start()
+
+    def _work(self) -> None:
+        while self._requests.get():
+            try:
+                self._results.put((next(self._events, _END), None))
+            except BaseException as err:
+                self._results.put((_END, err))
+        _close(self._events)
+
+    def next(self) -> Any:
+        """Sıradaki parça, akış bittiyse _END, beklerken iptal edildiyse _CANCELLED."""
+        self._requests.put(True)
+        while True:
+            try:
+                event, error = self._results.get(timeout=_POLL_SEC)
+            except queue.Empty:
+                if self._cancelled():
+                    return _CANCELLED
+                continue
+            if error is not None:
+                raise error
+            return event
+
+    def close(self) -> None:
+        self._requests.put(False)
+
+
+def _close(events: Any) -> None:
+    """Sağlayıcı bağlantısını bırakır."""
+    close = getattr(events, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:
+            pass
 
 
 def consume_stream(stream_response, ctx: CallContext, phase: str = "answer", messages=None, *,
@@ -43,29 +101,34 @@ def _consume(stream_response, ctx: CallContext, phase: str, emit: Callable[[str,
     """Akışı tüketir: (metin, usage, kesildi_mi). Ekrana bir şey basmaz; parçaları olay olarak ctx'e iletir.
 
     on_content/on_thinking yalnızca "answer" ve "recovery" akışlarında çağrılır (kod düzeltmesi hariç).
-    İptal (ctx.cancel) her parçadan önce denetlenir; o ana kadar gelen metin korunur.
+    İptal (ctx.cancel) parça beklenirken de denetlenir; o ana kadar gelen metin korunur.
     """
     full_response = ""
     had_thinking = False
     usage = None  # providers.Usage (akışın son parçasından)
     interrupted: Exception | None = None
-    cancelled = False
+    cancelled = truncated = False
     forward = phase in ("answer", "recovery")
     events = iter(stream_response)
+    reader = _CancellableStream(events, ctx.cancelled) if ctx.cancel is not None else None
     try:
         while True:
             if ctx.cancelled():
                 cancelled = True
                 break
             try:
-                event = next(events)
-            except StopIteration:
-                break
+                event = next(events, _END) if reader is None else reader.next()
             except Exception as err:
                 if not full_response.strip():
                     raise
                 interrupted = err  # akış yarıda kesildi: o ana kadarki cevabı koru
                 break
+            if event is _END:
+                break
+            if event is _CANCELLED:
+                cancelled = True
+                break
+            truncated = truncated or event.truncated
             if event.usage is not None:
                 usage = event.usage
             if event.parts and parts is not None:
@@ -86,19 +149,18 @@ def _consume(stream_response, ctx: CallContext, phase: str, emit: Callable[[str,
                     ctx.on_content(event.content)
                 full_response += event.content
     finally:
-        if cancelled or interrupted is not None:
-            close = getattr(events, "close", None)
-            if callable(close):
-                try:
-                    close()  # sağlayıcı bağlantısını bırak
-                except Exception:
-                    pass
+        if reader is not None:
+            reader.close()
+        elif interrupted is not None:
+            _close(events)
 
     cut = interrupted is not None or cancelled
     ctx.send(StreamEnd(phase, full_response, interrupted=cut, cancelled=cancelled))
 
     if had_thinking and not full_response.strip() and not cancelled and not parts:
         emit("warn", t("stream.thinking_without_answer"))
+    if truncated:
+        emit("warn", t("stream.truncated", phase=phase))
     if interrupted is not None:
         kind = getattr(interrupted, "kind", type(interrupted).__name__)
         emit("warn", t("stream.interrupted", kind=kind, error=interrupted))

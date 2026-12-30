@@ -261,6 +261,7 @@ class StreamEvent:
     # Model araç çağırdıysa (akışın sonunda bir kez): asistan mesajının tam parçaları. Sonuçlarla birlikte AYNEN geri
     # gönderilir; düşünme parçaları ve imzalar bazı sağlayıcılarda zorunludur.
     parts: Optional[List[Any]] = None
+    truncated: bool = False  # çıktı token sınırında kesildi (sağlayıcının bitiş nedeni); yalnızca son parçada
 
 
 class Provider(ABC):
@@ -353,14 +354,14 @@ class OllamaProvider(Provider):
 
     def __init__(self, settings: Optional[ProviderSettings] = None):
         settings = settings or ProviderSettings()
-        self.host, self.auto_start = settings.base_url, settings.auto_start
+        self.host, self.auto_start, self.timeout = settings.base_url, settings.auto_start, settings.timeout
         self._sdk: Any = None
 
     def _client(self) -> Any:
-        if self.host is None:
-            return _ollama()  # adres: OLLAMA_HOST ya da 127.0.0.1:11434
+        if self.host is None and not self.timeout:
+            return _ollama()  # adres: OLLAMA_HOST ya da 127.0.0.1:11434; zaman aşımı yok
         if self._sdk is None:
-            self._sdk = _ollama().Client(host=self.host)
+            self._sdk = _ollama().Client(host=self.host, timeout=self.timeout or None)
         return self._sdk
 
     def _open_stream(self, kwargs: Dict[str, Any]) -> Iterator[Any]:
@@ -482,6 +483,7 @@ class OllamaProvider(Provider):
                     content=msg.get("content") or "",
                     thinking=msg.get("thinking") or "",
                     usage=self._usage_from_chunk(chunk, first_token_sec) if chunk.get("done") else None,
+                    truncated=chunk.get("done_reason") == "length",
                 )
         except Exception as exc:
             wrapped = _wrap_ollama_error(exc, model, self.host)
@@ -695,6 +697,7 @@ class OpenAICompatibleProvider(Provider):
         usage_obj = None
         sdk_stream = None
         full_text, full_thinking = "", ""
+        truncated = False
         pending: Dict[Any, Dict[str, str]] = {}  # araç çağrıları parça parça gelir: index -> {id, name, arguments}
         try:
             sdk_stream = self._create(params)
@@ -703,6 +706,7 @@ class OpenAICompatibleProvider(Provider):
                 if found is not None:
                     usage_obj = found
                 choices = getattr(chunk, "choices", None) or []
+                truncated = truncated or bool(choices) and getattr(choices[0], "finish_reason", None) == "length"
                 if not choices or getattr(choices[0], "delta", None) is None:
                     continue
                 delta = choices[0].delta
@@ -736,7 +740,8 @@ class OpenAICompatibleProvider(Provider):
             calls = [ToolCallPart(c["id"] or _new_call_id(), c["name"], _parse_arguments(c["arguments"]))
                      for c in pending.values() if c["name"]]
             yield StreamEvent(parts=_assistant_parts(full_thinking, full_text, calls, self.name))
-        yield StreamEvent(usage=self._build_usage(usage_obj, started, first_token_at, prompt_chars, generated_chars))
+        yield StreamEvent(usage=self._build_usage(usage_obj, started, first_token_at, prompt_chars, generated_chars),
+                          truncated=truncated)
 
     @staticmethod
     def _collect_tool_call(pending: Dict[Any, Dict[str, str]], piece: Any) -> None:
@@ -954,7 +959,7 @@ class AnthropicProvider(Provider):
             generated_chars = 0
             input_tokens: Optional[int] = None
             output_tokens: Optional[int] = None
-            emitted = False
+            emitted = truncated = False
             try:
                 with self._sdk.messages.stream(**params) as sdk_stream:
                     for event in sdk_stream:
@@ -971,6 +976,8 @@ class AnthropicProvider(Provider):
                             usage = getattr(event, "usage", None)
                             if usage is not None and getattr(usage, "output_tokens", None) is not None:
                                 output_tokens = usage.output_tokens
+                            stop_reason = getattr(getattr(event, "delta", None), "stop_reason", None)
+                            truncated = stop_reason in ("max_tokens", "model_context_window_exceeded")
                         elif etype == "content_block_start":  # düşünme ve araç çağrısı da üretimdir
                             if first_token_at is None:
                                 first_token_at = time.perf_counter()
@@ -1015,7 +1022,7 @@ class AnthropicProvider(Provider):
             prompt_sec=first - started,
             eval_sec=ended - first,
             raw={"provider": self.name, "estimated": estimated},
-        ))
+        ), truncated=truncated)
 
     def _is_thinking_rejection(self, exc: Exception) -> bool:
         return isinstance(exc, self._anthropic.BadRequestError) and "thinking" in str(exc).lower()
@@ -1139,7 +1146,7 @@ class GeminiProvider(Provider):
         first_token_at: Optional[float] = None
         generated_chars = 0
         meta = None
-        full_text, calls = "", []
+        full_text, calls, truncated = "", [], False
         try:
             for chunk in self._sdk.models.generate_content_stream(model=model, contents=contents, config=config):
                 if getattr(chunk, "usage_metadata", None) is not None:
@@ -1148,6 +1155,8 @@ class GeminiProvider(Provider):
                 if feedback is not None and getattr(feedback, "block_reason", None):
                     raise ProviderBlocked(t("gemini.blocked", reason=feedback.block_reason))
                 candidates = getattr(chunk, "candidates", None) or []
+                finish = getattr(candidates[0], "finish_reason", None) if candidates else None
+                truncated = truncated or getattr(finish, "name", finish) == "MAX_TOKENS"
                 content = getattr(candidates[0], "content", None) if candidates else None
                 for part in getattr(content, "parts", None) or []:
                     call = getattr(part, "function_call", None)
@@ -1191,7 +1200,7 @@ class GeminiProvider(Provider):
             prompt_sec=first - started,
             eval_sec=ended - first,
             raw={"provider": self.name, "estimated": estimated},
-        ))
+        ), truncated=truncated)
 
     def _wrap_error(self, exc: Exception, model: str) -> ProviderError:
         if isinstance(exc, self._errors.APIError):
@@ -1230,7 +1239,7 @@ def provider_settings(cfg: Config, name: str) -> ProviderSettings:
     """API anahtarı ve base_url: cfg.provider.api_keys / base_urls, yoksa <AD>_API_KEY / <AD>_BASE_URL."""
     api_key = _clean_key(cfg.provider.api_keys.get(name) or _env_api_key(name))
     base_url = cfg.provider.base_urls.get(name) or os.environ.get(f"{name.upper()}_BASE_URL")
-    return ProviderSettings(api_key=api_key or None, base_url=base_url or None,
+    return ProviderSettings(api_key=api_key or None, base_url=base_url or None, timeout=cfg.provider.timeout or None,
                             auto_start=name == "ollama" and cfg.ollama.auto_start)
 
 

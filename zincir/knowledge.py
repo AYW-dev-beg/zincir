@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import threading
 import warnings
 from dataclasses import dataclass, field
@@ -333,9 +334,15 @@ class KnowledgeBase:
                     "candidate_k": self.candidate_k, **self.bm25_params,
                 },
             }
-            tmp = path / "knowledge.json.tmp"
-            tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
-            os.replace(tmp, path / "knowledge.json")
+            # Geçici ad benzersiz: aynı klasöre yazan iki süreç birbirinin dosyasını taşımasın
+            fd, tmp = tempfile.mkstemp(prefix=".knowledge.", suffix=".tmp", dir=path)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(meta, fh, ensure_ascii=False, indent=1)
+                os.replace(tmp, path / "knowledge.json")
+            except BaseException:
+                Path(tmp).unlink(missing_ok=True)
+                raise
 
     @classmethod
     def load(cls, directory: str | os.PathLike, embedder: Embedder, *, store: VectorStore | None = None,
@@ -372,6 +379,9 @@ def read_doc_list(list_path: str) -> list[str]:
     return paths
 
 
+_KB_LOCKS: dict[str, threading.Lock] = {}  # kayıt klasörü -> kilit
+
+
 def kb_from_list_file(cfg: Config, report=None) -> KnowledgeBase:
     """Dosya tabanlı RAG (knowledge verilmeyen oturumlar): data_dir/cfg.rag.doc_file bir LİSTEDİR; her satırı
     gömülecek bir dosya ya da klasör yoludur. Bilgi bankası listeye eşitlenir (yeni/değişen dosyalar gömülür,
@@ -395,6 +405,15 @@ def kb_from_list_file(cfg: Config, report=None) -> KnowledgeBase:
         candidate_k=int(rag.candidate_k),
     )
     kb_dir = cfg.paths.resolve(rag.kb_dir)
+    if not kb_dir:
+        return _synced_kb(embedder, params, None, list_path, report)
+    # Paralel oturumlar (batch) aynı klasörü kullanır: ilki gömüp kaydeder, diğerleri hazır kaydı açar.
+    with _KB_LOCKS.setdefault(os.path.realpath(kb_dir), threading.Lock()):
+        return _synced_kb(embedder, params, kb_dir, list_path, report)
+
+
+def _synced_kb(embedder: Embedder, params: dict[str, Any], kb_dir: str | None, list_path: str, report) -> KnowledgeBase:
+    """Kayıtlı bilgi bankasını açar (yoksa kurar), listeye eşitler ve değiştiyse kaydeder."""
     kb = None
     if kb_dir and os.path.exists(os.path.join(kb_dir, "knowledge.json")):
         try:

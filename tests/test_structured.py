@@ -257,3 +257,19 @@ def test_dict_schema_without_jsonschema(monkeypatch):
                           ('{"n": 1, "etiket": "c"}', "değerlerinden biri")):
         with pytest.raises(SchemaValidationError, match=fragment):
             spec.parse(bad)
+
+
+@pytest.mark.parametrize("text, opening, expected", [
+    ('Kaynak [1]: {"a": 1}', "{", '{"a": 1}'),
+    ('{firma} için: {"a": 1}', "{", '{"a": 1}'),
+    ('5" ekran: {"a": 1}', "{", '{"a": 1}'),  # blok dışındaki tırnak düz metindir
+    ('Not {x}: [1, 2]', "[", "[1, 2]"),
+    ('{"a": {"b": 1}', "{", '{"a": {"b": 1}'),  # kesik nesnenin iç parçası cevap sanılmaz
+])
+def test_extract_json_skips_brackets_in_prose(text, opening, expected):
+    assert extract_json(text, opening) == expected
+
+
+def test_citation_before_json_needs_no_repair(make_session):
+    r = make_session('Kaynak [1]: {"a": 1}').send("x", schema={"type": "object", "required": ["a"]}, use_rag=False)
+    assert r.ok and r.data == {"a": 1} and list(r.cost_parts) == ["answer"]

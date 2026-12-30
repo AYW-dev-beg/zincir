@@ -34,6 +34,7 @@ class Reply:
     usage      : son parçadaki kullanım bilgisi (None -> karakter/4 tahmini)
     chunk_size : akış parça boyutu (karakter)
     delay      : her parçadan önce bekleme (sn) — iptal/eşzamanlılık testleri için
+    truncated  : cevap token sınırında kesilmiş gibi bitsin
     hook       : hook(n) her içerik parçasından (n = 0, 1, ...) önce çağrılır
     """
     text: str = ""
@@ -45,6 +46,7 @@ class Reply:
     delay: float = 0.0
     hook: Callable[[int], None] | None = None
     tool_calls: list = field(default_factory=list)  # [("işlev_adı", {"arg": 1}), ...]: model bu araçları ister
+    truncated: bool = False
 
 
 def sample_for_schema(schema: Any, root: Any = None) -> Any:
@@ -151,7 +153,7 @@ class FakeProvider(Provider):
             prompt_tokens=prompt_chars // 4,
             generation_tokens=len(reply.text) // 4,
             total_sec=0.01, eval_sec=0.01,
-        ))
+        ), truncated=reply.truncated)
 
     def unload(self, model: str) -> None:
         self.unloaded.append(model)

@@ -136,13 +136,14 @@ class CodeRunner:
             self.memory.add(Message.of("system", get_prompt("code_result", output=output), time=now_str(),
                                        meta={"kind": "code_result", **taint(ctx)}))
 
+            # Başarıyı çalıştırıcı bildirir. Hatayı yakalayıp basan kod da düzeltilsin, ama çıktıda geçen "exception:" ya da
+            # "Error rate" gibi sözler hata sayılmasın.
             out_lower = str(output).lower()
             has_error = (
                 not sonuc.success
                 or bool(sonuc.error)
                 or "traceback (most recent call last)" in out_lower
-                or "exception:" in out_lower
-                or out_lower.startswith("error")
+                or out_lower.startswith("error:")
             )
             run.success = not has_error
             ctx.send(CodeResult(run))

@@ -1250,6 +1250,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         'en': '[Response interrupted]',
         'tr': '[Yanıt yarıda kesildi]',
     },
+    'stream.truncated': {
+        'en': 'The output was cut off at the token limit ({phase}). Raise gen.max_output_tokens or ask for less.',
+        'tr': 'Çıktı token sınırında kesildi ({phase}). gen.max_output_tokens değerini artırın ya da daha kısa çıktı isteyin.',
+    },
     'stream.thinking_without_answer': {
         'en': 'The model finished thinking but produced no final answer text.',
         'tr': 'Model düşünme sürecini tamamladı ancak nihai cevap metni üretmedi.',
