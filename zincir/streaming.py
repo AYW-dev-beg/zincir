@@ -69,6 +69,36 @@ class _CancellableStream:
         self._requests.put(False)
 
 
+class StreamCancelled(Exception):
+    """Ekrana gitmeyen akış (özet) okunurken tur iptal edildi. requested: istek gönderilmişti."""
+
+    def __init__(self, requested: bool):
+        super().__init__()
+        self.requested = requested
+
+
+def read_quietly(stream_response, ctx: CallContext) -> Iterator[Any]:
+    """Akışı olay göndermeden okur. İptal parça beklenirken de etkilidir: bağlantı kapatılır, StreamCancelled yükselir."""
+    events = iter(stream_response)
+    if ctx.cancel is None:
+        yield from events
+        return
+    reader, requested = _CancellableStream(events, ctx.cancelled), False
+    try:
+        while True:
+            if ctx.cancelled():
+                raise StreamCancelled(requested)
+            requested = True
+            event = reader.next()
+            if event is _CANCELLED:
+                raise StreamCancelled(requested)
+            if event is _END:
+                return
+            yield event
+    finally:
+        reader.close()
+
+
 def _close(events: Any) -> None:
     """Sağlayıcı bağlantısını bırakır."""
     close = getattr(events, "close", None)
