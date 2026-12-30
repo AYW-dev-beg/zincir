@@ -222,6 +222,16 @@ def test_ollama_embedder_prefixes_and_dimensions():
     assert OllamaEmbedder("bge-m3", client=client).document_prefix == ""
 
 
+def test_missing_ollama_embedding_model_says_how_to_get_it():
+    class Missing(Exception):
+        status_code = 404
+
+    def embed(**kwargs):
+        raise Missing("model not found")
+    with pytest.raises(ValueError, match="ollama pull nomic-embed-text"):
+        OllamaEmbedder("nomic-embed-text", client=SimpleNamespace(embed=embed)).embed(["x"])
+
+
 def test_openai_embedder_batches_and_order():
     requests = []
 

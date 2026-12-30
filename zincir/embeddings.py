@@ -69,8 +69,13 @@ class OllamaEmbedder:
         prefix = self.query_prefix if kind == "query" else self.document_prefix
         out: list[list[float]] = []
         for batch in _batches([prefix + text for text in texts], self.batch_size):
-            response = with_auto_start(lambda batch=batch: self._sdk().embed(model=self.model, input=batch),
-                                       self._host, self._auto_start)
+            try:
+                response = with_auto_start(lambda batch=batch: self._sdk().embed(model=self.model, input=batch),
+                                           self._host, self._auto_start)
+            except Exception as err:
+                if getattr(err, "status_code", None) == 404:  # gömme modeli sohbet modelinden ayrı indirilir
+                    raise ValueError(t("ollama.model_missing", model=self.model)) from err
+                raise
             vectors = response["embeddings"] if isinstance(response, dict) else response.embeddings
             out.extend(vectors)
         if self.dimensions:

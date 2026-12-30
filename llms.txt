@@ -114,14 +114,25 @@ text = "\n".join(page.text for page in load_file("invoice.pdf"))
 r = s.send(f"Summarise:\n\n{text}", use_rag=False, trusted=False)   # text from outside is untrusted
 ```
 
-Many documents to search in (RAG):
+Questions about a folder of short documents: put all the text into the prompt. No text is missed and nothing else is needed.
+
+<!-- skip -->
+```python
+from pathlib import Path
+
+notes = "\n\n".join(f"## {p.name}\n{p.read_text(encoding='utf-8')}" for p in sorted(Path("documents").glob("*.md")))
+r = s.send(f"Answer only from these documents: What is the deadline?\n\n{notes}", use_rag=False, trusted=False)
+```
+
+Only if the documents are too long for the model's context, use a knowledge base (RAG). It needs a separate embedding model
+(a chat model cannot do this job), so tell the user to run `ollama pull nomic-embed-text` first:
 
 <!-- skip -->
 ```python
 from zincir import KnowledgeBase
 from zincir.embeddings import OllamaEmbedder
 
-kb = KnowledgeBase(OllamaEmbedder())
+kb = KnowledgeBase(OllamaEmbedder("nomic-embed-text"))
 kb.add_files("documents/")
 s = new_session("ollama", "qwen3:8b", knowledge=kb)
 ```
@@ -149,6 +160,7 @@ print([(run.name, run.ok, run.blocked_by) for run in r.tool_runs])
 ```
 
 - Type hints become the schema and the docstring becomes the description, so write both.
+- If the user already has the function, import it instead of rewriting it: `refund = tool(approve=True)(refund)`.
 - Put `approve=True` on anything that deletes, pays or sends. Treat arguments as untrusted: the model writes them.
 - With untrusted input (`trusted_input=False`, `trusted=False` or RAG documents), tools run only if `approve` is given.
 
@@ -196,6 +208,11 @@ with use_fake_provider(FakeProvider(["fixed answer"])):
 
 - `s.chat(...)`, `s.ask(...)`, `s.run(...)` and `Agent` do not exist. Use `s.send(...)`.
 - `send` returns a result object, not a string: use `r.text`.
+- With `schema=`, read `r.data`; `r.text` is the raw JSON. Pass `schema=` to `send` or `batch`, not to `new_session`.
+- Not everything is in `zincir` itself: `from zincir.settings import make_config`, `from zincir.embeddings import OllamaEmbedder`,
+  `from zincir.documents import load_file`.
+- Never rewrite or invent a function the user says they have (`from stock import check_stock`). `approve=` in `@tool` is
+  True or False; the function that asks goes to `new_session(approve=...)` or `send(approve=...)`.
 - Do not wrap `send` in try/except to catch model errors; check `r.ok`.
 - A reply cut off at the token limit still has `r.ok` True, with a note in `r.warnings`. Raise `max_output_tokens`.
 - Do not use one session from several threads. Use `batch` or separate sessions.
