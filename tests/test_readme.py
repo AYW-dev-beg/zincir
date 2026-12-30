@@ -48,6 +48,6 @@ def test_links_exist(name):
     text = (README.parent / name).read_text(encoding="utf-8")
     for target in re.findall(r"\]\(([^#)][^)]*)\)", text):
         # README PyPI'da da görünür: depo dosyalarına tam adresle bağlanır, dosya burada var mı diye bakılır
-        path = re.sub(r"^https://github\.com/AYW-dev-beg/zincir/(blob|tree)/main/", "", target)
+        path = re.sub(r"^https://github\.com/AYW-dev-beg/zincir/(blob|tree|raw)/main/", "", target)
         assert path != target, f"göreli ya da dış bağlantı: {target}"
         assert (README.parent / path).exists(), target

@@ -4,11 +4,14 @@ from __future__ import annotations
 import csv
 import json
 import py_compile
+import re
 import runpy
 import sys
 from pathlib import Path
 
 import pytest
+
+from zincir.testing import FakeProvider, use_fake_provider
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 CODE = "```python\nprint(sum(n for n in range(2, 101) if all(n % d for d in range(2, int(n ** 0.5) + 1))))\n```"
@@ -97,6 +100,21 @@ def test_documents_to_csv_flags_wrong_total(example_env, tmp_path):
     with open(tmp_path / "veri" / "faturalar.csv", encoding="utf-8-sig", newline="") as dosya:
         durumlar = [satir["durum"] for satir in csv.DictReader(dosya, delimiter=";")]
     assert durumlar == ["okunamadı: schema", "tamam", "kontrol et: hesaplanan 1512.00"]
+
+
+def test_check_invoices_flags_wrong_total(monkeypatch, capsys):
+    """README'deki kaydın betiği. Cevap, dosyadaki sayılardır; yanlış toplamı Python bulur."""
+    def copy_values(call):
+        rows = re.findall(r"^(\S.*?) {2,}(?:(\d+) x )?([\d,.]+) EUR$", call.messages[-1].text, re.M)
+        value = {name: float(price.replace(",", "")) for name, _, price in rows}
+        items = [{"name": n, "quantity": int(q), "unit_price": value[n]} for n, q, _ in rows if q]
+        return json.dumps({"items": items, "vat": value["VAT"], "total": value["TOTAL"]})
+
+    monkeypatch.setattr(sys, "argv", ["check_invoices.py", "m"])
+    with use_fake_provider(FakeProvider(copy_values), name="ollama"):
+        runpy.run_path(str(EXAMPLES / "check_invoices.py"), run_name="__main__")
+    lines = [line.split(maxsplit=1) for line in capsys.readouterr().out.splitlines()]
+    assert lines == [["01-stationery.txt", "ok"], ["02-hosting.txt", "ok"], ["03-parcel.txt", "CHECK: adds up to 1512.00"]]
 
 
 def test_comparison_cases_accept_right_and_reject_wrong_answers():

@@ -3,6 +3,10 @@
 **A small Python library for LLM workflows.** You write the flow in `main.py`; zincir handles sessions, memory,
 providers, retries, tools and cost.
 
+![A local model reads three invoices with no internet access; Python flags the one whose total is wrong](https://github.com/AYW-dev-beg/zincir/raw/main/docs/invoice-check.gif)
+
+The script in this recording: [check_invoices.py](https://github.com/AYW-dev-beg/zincir/blob/main/examples/check_invoices.py)
+
 ```bash
 pip install "zincir[ollama]"      # or [openai], [anthropic], [gemini], [all]
 ```
