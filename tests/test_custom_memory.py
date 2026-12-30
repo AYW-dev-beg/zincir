@@ -69,6 +69,19 @@ def test_chat_memory_subclass_keeps_summaries(make_session, fake):
     assert any("ÖZET" in x for x in texts) and any("UC" in x for x in texts)
 
 
+def test_zero_limit_overrides_custom_memory(make_session, fake):
+    """should_summarize'ı sınırı denetlemeyen hafızada da summarize_at=0 özetlemeyi kapatır."""
+    class Hep(ChatMemory):
+        def should_summarize(self):
+            return self.total_token >= self.max_token_limit
+
+    s = make_session("a", "b", "c", memory=Hep)
+    s.cfg.set("memory.summarize_at", 0)
+    for _ in range(3):
+        send(s, "x", use_rag=False)
+    assert len(fake.calls) == 3
+
+
 def test_bad_memory_rejected(fake):
     class Eksik:
         messages_history = []

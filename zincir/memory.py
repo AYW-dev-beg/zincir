@@ -66,7 +66,7 @@ class ChatMemory:
                 history.insert(0, system_msg)
 
     def should_summarize(self):
-        return self.total_token >= self.max_token_limit
+        return 0 < self.max_token_limit <= self.total_token  # sınır 0: özetleme kapalı
 
     def _system_head(self) -> list[Message]:
         head = self.messages_history[:1]

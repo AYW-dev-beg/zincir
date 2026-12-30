@@ -497,6 +497,7 @@ Miras gerekmez; metotların uyması yeterlidir. Arayüzler tek dosyada: `zincir/
   `wait=True`, paralellik için `batch` ya da ayrı oturumlar.
 - **Uzun konuşmalar özetlenir.** Eşik, bağlam penceresinin %70'idir ve pencere bulut modellerinde de `cfg.ollama.num_ctx`
   (32768) varsayılır. Modeliniz daha genişse `memory={"context_window": ...}` verin.
+  `memory={"summarize_at": 0}` özetlemeyi kapatır; geçmiş kısaltılmadığı için uzun sohbet pencereye sığmayabilir.
 - **Maliyet tahmindir.** Fiyatlar pakete gömülü `prices.json`'dan gelir; `python tools/update_prices.py` ile yenilenir,
   kendi fiyatınız önceliklidir. Tutar özetleme, düzeltme ve yeniden denemeleri de kapsar; zaman aşımına uğrayan ya da
   yarıda kesilen çağrılar sayılamaz (sağlayıcı token bildirmez; kesilmede `r.metrics.estimated` True olur).
