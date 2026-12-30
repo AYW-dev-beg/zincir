@@ -27,12 +27,14 @@ def server():
     class State:
         replies: list = []
         requests: list = []
+        headers: list = []
 
     state = State()
-    state.replies, state.requests = [], []
+    state.replies, state.requests, state.headers = [], [], []
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
+            state.headers.append(self.headers)
             state.requests.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
             body = state.replies.pop(0).encode("utf-8")
             self.send_response(200)
@@ -426,3 +428,4 @@ def test_anthropic_sampling_reaches_old_models(server):
         assert s.send("?", options={"temperature": 0.2, "top_k": 5}, use_rag=False).ok
     old, new = (body for _, body in server.requests)
     assert (old["temperature"], old["top_k"]) == (0.2, 5) and not {"temperature", "top_k"} & set(new)
+    assert server.headers[0]["anthropic-version"] == "2023-06-01"  # yeni API sürümü bu alanları reddeder

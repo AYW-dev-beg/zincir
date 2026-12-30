@@ -940,6 +940,8 @@ class AnthropicProvider(Provider):
         sampling = {key: params.pop(key) for key in ("temperature", "top_p", "top_k") if key in params}
         if sampling:
             params["extra_body"] = {**sampling, **(params.get("extra_body") or {})}
+            # Yeni SDK'nın istediği API sürümü (2026-10-21) bu alanları 400 ile reddeder; 2023-06-01 kabul eder.
+            params["extra_headers"] = {"anthropic-version": "2023-06-01", **(params.get("extra_headers") or {})}
         return params
 
     @staticmethod
