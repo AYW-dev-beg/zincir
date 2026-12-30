@@ -439,13 +439,18 @@ class OllamaProvider(Provider):
         return None
 
     @staticmethod
-    def _usage_from_chunk(chunk) -> Usage:
+    def _usage_from_chunk(chunk, first_token_sec: Optional[float] = None) -> Usage:
+        """first_token_sec: ölçülen ilk token süresi. İstem önbellekten gelince Ollama'nın bildirdiği süre sıfıra yakındır."""
+        load_sec = (chunk.get("load_duration", 0) or 0) / _NS_PER_SEC
+        prompt_sec = (chunk.get("prompt_eval_duration", 0) or 0) / _NS_PER_SEC
+        if first_token_sec is not None:
+            prompt_sec = max(prompt_sec, first_token_sec - load_sec)
         return Usage(
             prompt_tokens=chunk.get("prompt_eval_count", 0) or 0,
             generation_tokens=chunk.get("eval_count", 0) or 0,
             total_sec=(chunk.get("total_duration", 0) or 0) / _NS_PER_SEC,
-            load_sec=(chunk.get("load_duration", 0) or 0) / _NS_PER_SEC,
-            prompt_sec=(chunk.get("prompt_eval_duration", 0) or 0) / _NS_PER_SEC,
+            load_sec=load_sec,
+            prompt_sec=prompt_sec,
             eval_sec=(chunk.get("eval_duration", 0) or 0) / _NS_PER_SEC,
             raw=chunk,
         )
@@ -453,9 +458,19 @@ class OllamaProvider(Provider):
     def stream(self, model, messages, options=None, think=None):
         kwargs = self._chat_kwargs(model, messages, options, think)
         text, thought, calls = "", "", []
+        started = 0.0
+        first_token_sec: Optional[float] = None
+
+        def open_stream():
+            nonlocal started
+            started = time.perf_counter()  # Ollama'nın açılmasını beklemek süreye girmez
+            return self._open_stream(kwargs)
+
         try:
-            for chunk in ollama_server.with_auto_start(lambda: self._open_stream(kwargs), self.host, self.auto_start):
+            for chunk in ollama_server.with_auto_start(open_stream, self.host, self.auto_start):
                 msg = chunk.get("message") or {}
+                if first_token_sec is None and (msg.get("content") or msg.get("thinking") or msg.get("tool_calls")):
+                    first_token_sec = time.perf_counter() - started
                 text += msg.get("content") or ""
                 thought += msg.get("thinking") or ""
                 for call in msg.get("tool_calls") or []:
@@ -466,7 +481,7 @@ class OllamaProvider(Provider):
                 yield StreamEvent(
                     content=msg.get("content") or "",
                     thinking=msg.get("thinking") or "",
-                    usage=self._usage_from_chunk(chunk) if chunk.get("done") else None,
+                    usage=self._usage_from_chunk(chunk, first_token_sec) if chunk.get("done") else None,
                 )
         except Exception as exc:
             wrapped = _wrap_ollama_error(exc, model, self.host)

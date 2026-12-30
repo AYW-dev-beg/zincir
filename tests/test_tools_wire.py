@@ -196,6 +196,26 @@ def test_anthropic_hidden_thinking_counts_as_generation(server, monkeypatch):
     assert (usage.prompt_sec, usage.eval_sec, usage.generation_tokens) == (1.0, 4.0, 400)
 
 
+def test_ollama_first_token_is_measured(monkeypatch):
+    """İstem önbellekten gelince Ollama işleme süresini sıfıra yakın bildirir; ilk token süresi ölçülür."""
+    now = [0.0]
+    monkeypatch.setattr(providers.time, "perf_counter", lambda: now[0])
+
+    def chat(**kwargs):
+        for at, chunk in [
+            (0.25, {"message": {"content": "Se"}}),
+            (0.5, {"message": {"content": "lam"}}),
+            (0.75, {"done": True, "load_duration": 50_000_000, "prompt_eval_duration": 30_000, "eval_duration": 500_000_000}),
+        ]:
+            now[0] = at
+            yield chunk
+
+    monkeypatch.setattr(providers, "_ollama", lambda: SimpleNamespace(chat=chat))
+    events = providers.OllamaProvider().stream("m", [{"role": "user", "content": "?"}])
+    usage = [e.usage for e in events if e.usage][-1]
+    assert usage.load_sec == 0.05 and usage.prompt_sec == pytest.approx(0.2)
+
+
 def test_ollama(server, monkeypatch):
     ollama = pytest.importorskip("ollama")
     client = ollama.Client(host=server.url)
