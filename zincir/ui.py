@@ -395,15 +395,15 @@ class _Handler(BaseHTTPRequestHandler):
             hosts = (f"127.0.0.1:{port}", f"localhost:{port}")
             origin = self.headers.get("Origin")
             if self.headers.get("Host") not in hosts or (origin and origin not in [f"http://{h}" for h in hosts]):
-                return self._json(403, {"error": t("ui_error.forbidden")})
+                return self._reject(403, {"error": t("ui_error.forbidden")})
             if self.command == "GET" and self.path == "/":
                 return self._page()
             if not self.server.accepts(self.headers.get("X-Zincir-Token") or ""):
-                return self._json(401, {"error": t("ui_error.key"), "title": t("ui_error.key_title"),
-                                        "label": t("ui_error.key_label"), "button": t("ui_error.key_button")})
+                return self._reject(401, {"error": t("ui_error.key"), "title": t("ui_error.key_title"),
+                                          "label": t("ui_error.key_label"), "button": t("ui_error.key_button")})
             route = routes.get(self.path)
             if route is None:
-                return self._json(404, {"error": "404"})
+                return self._reject(404, {"error": "404"})
             try:
                 result = route()
             except Busy as err:
@@ -418,13 +418,23 @@ class _Handler(BaseHTTPRequestHandler):
     def _body(self) -> dict:
         size = int(self.headers.get("Content-Length") or 0)
         if size > MAX_BODY:
-            while size > 0:  # okunmadan kapatılırsa tarayıcı hata metnini göremez
-                size -= len(self.rfile.read(min(size, 1 << 20)) or b" " * size)
+            self._skip_body(size)
             raise ValueError(t("ui_error.too_big", limit=MAX_BODY * 3 // 4 // 1_000_000))
         data = json.loads(self.rfile.read(size) or b"{}")
         if not isinstance(data, dict):
             raise ValueError("JSON object expected")
         return data
+
+    def _skip_body(self, size: int) -> None:
+        """Gövdeyi okuyup atar: okunmadan kapatılırsa bağlantı kopar, tarayıcı hata metnini göremez."""
+        while size > 0:
+            size -= len(self.rfile.read(min(size, 1 << 20)) or b" " * size)
+
+    def _reject(self, status: int, data: Any) -> None:
+        length = self.headers.get("Content-Length") or ""
+        if length.isdecimal() and int(length) <= MAX_BODY:
+            self._skip_body(int(length))
+        self._json(status, data)
 
     def _headers(self, status: int, kind: str, length: int | None = None, policy: str = "default-src 'none'") -> None:
         self.send_response(status)
