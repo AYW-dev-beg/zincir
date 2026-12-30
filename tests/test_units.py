@@ -76,10 +76,10 @@ def test_vllm_top_k_goes_to_extra_body():
 def test_anthropic_params_by_generation():
     p = object.__new__(AnthropicProvider)
     old = p.build_params("claude-sonnet-4-5", MSGS, GenerationOptions(temperature=1.5))
-    assert old["temperature"] == 1.0 and old["top_k"] == 40 and old["max_tokens"] == 8192
+    assert old["extra_body"] == {"temperature": 1.0, "top_k": 40} and old["max_tokens"] == 8192
     assert old["system"] == "S" and old["messages"][-1]["role"] == "user"
     new = p.build_params("claude-opus-4-7", MSGS, GenerationOptions(temperature=0.5))
-    assert "temperature" not in new and new["max_tokens"] == 16000
+    assert "extra_body" not in new and new["max_tokens"] == 16000
     assert AnthropicProvider.thinking_mode("claude-sonnet-4-5", True) == "budget"
     assert AnthropicProvider.thinking_mode("claude-opus-4-6", True) == "adaptive"
     assert AnthropicProvider.thinking_mode("claude-opus-4-6", False) is None

@@ -936,6 +936,10 @@ class AnthropicProvider(Provider):
             params["stop_sequences"] = list(opts.stop)
         params["max_tokens"] = max_tokens
         params.update(opts.extra)  # açıkça yazılmış ham parametreler
+        # SDK 1.0 örnekleme alanlarını imzadan kaldırdı (TypeError); API eski modellerde hâlâ kabul eder.
+        sampling = {key: params.pop(key) for key in ("temperature", "top_p", "top_k") if key in params}
+        if sampling:
+            params["extra_body"] = {**sampling, **(params.get("extra_body") or {})}
         return params
 
     @staticmethod

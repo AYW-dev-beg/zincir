@@ -375,3 +375,54 @@ def test_client_still_works_after_abort(silent, server):
     for _ in range(2):
         r = s.send("?", cancel=threading.Event(), use_rag=False)
         assert r.ok and r.text == "Al." and r.warnings == [], (r.error, r.warnings)
+
+
+# ── adaptörün gönderdiği bütün parametreleri SDK kabul ediyor mu (pyproject.toml'daki alt sınırlar buna dayanır) ──
+def _minimal_reply(name):
+    if name == "ollama":
+        return json.dumps({"model": "m", "created_at": "2026-01-01T00:00:00Z", "done": True, "done_reason": "stop",
+                           "message": {"role": "assistant", "content": '{"a": 1}'}}) + "\n"
+    if name == "openai":
+        return sse({"id": "1", "object": "chat.completion.chunk", "created": 1, "model": "m",
+                    "choices": [{"index": 0, "delta": {"content": '{"a": 1}'}, "finish_reason": "stop"}]})
+    if name == "gemini":
+        return sse({"candidates": [{"content": {"role": "model", "parts": [{"text": '{"a": 1}'}]}, "finishReason": "STOP"}]})
+    return sse(
+        {"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant", "model": "c", "content": [],
+                                              "stop_reason": None, "stop_sequence": None,
+                                              "usage": {"input_tokens": 1, "output_tokens": 1}}},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": '{"a": 1}'}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 1}},
+        {"type": "message_stop"}, named=True)
+
+
+@pytest.mark.parametrize("name, package, models", [
+    ("openai", "openai", ["gpt-5-mini", "gpt-4o"]),
+    ("anthropic", "anthropic", ["claude-haiku-5-5", "claude-sonnet-4-5"]),
+    ("gemini", "google.genai", ["gemini-3-pro", "gemini-2.5-flash"]),
+    ("ollama", "ollama", ["gpt-oss", "qwen3"]),
+])
+def test_sdk_accepts_every_option(server, name, package, models):
+    pytest.importorskip(package)
+    schema = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"], "additionalProperties": False}
+    for model in models:
+        s = new_session(name, model, api_key="x", base_url=server.url)
+        options = {"temperature": 0.2, "top_p": 0.5, "top_k": 5, "max_output_tokens": 9000, "seed": 1, "stop": ["DUR"]}
+        for extra in ({"schema": schema, "schema_retries": 0}, {"think_override": "low"}, {"think_override": True, "schema": schema},
+                      {"tools": [hava], "think_override": "high"}):
+            server.replies = [_minimal_reply(name)]
+            r = s.send("?", options=options, use_rag=False, **extra)
+            assert r.ok and not r.warnings, (model, extra, r.error_kind, r.error, r.warnings)
+
+
+def test_anthropic_sampling_reaches_old_models(server):
+    """Örnekleme alanları istek gövdesine girer; yeni modellere gönderilmez."""
+    pytest.importorskip("anthropic")
+    server.replies = [_minimal_reply("anthropic")] * 2
+    for model in ("claude-sonnet-4-5", "claude-haiku-5-5"):
+        s = new_session("anthropic", model, api_key="x", base_url=server.url)
+        assert s.send("?", options={"temperature": 0.2, "top_k": 5}, use_rag=False).ok
+    old, new = (body for _, body in server.requests)
+    assert (old["temperature"], old["top_k"]) == (0.2, 5) and not {"temperature", "top_k"} & set(new)
