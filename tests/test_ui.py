@@ -11,7 +11,7 @@ import pytest
 
 from zincir import tool
 from zincir.testing import FakeProvider, Reply, use_fake_provider
-from zincir.ui import MAX_DOCUMENT_CHARS, create_server
+from zincir.ui import _END, MAX_DOCUMENT_CHARS, create_server
 
 
 @pytest.fixture
@@ -347,3 +347,24 @@ def test_local_only_page(ui, monkeypatch):
         status, answer = c.call("/api/send", {"text": "x", "provider": "bulut", "model": "m", "confirmed": True})
         assert status == 400 and "local_only" in answer["error"] and not cloud.calls
         assert "local_only=True" in c.call("/api/code")[1]["code"]
+
+
+def test_reader_stays_on_its_own_turn(ui):
+    """Eski turun okuyucusu, hemen ardından başlayan turun olaylarını almaz."""
+    app = ui("bir", "iki").app
+    body = {"text": "x", "provider": "fake", "model": "m"}
+    first = app.send(body)
+    while not (isinstance(event := first(5), dict) and event["type"] == "done"):
+        pass
+    second = app.send(body)
+    assert first(5) is _END
+    while not (isinstance(event := second(5), dict) and event["type"] == "done"):
+        pass
+    assert event["text"] == "iki"
+
+
+def test_rejected_upload_still_gets_the_reason(ui):
+    """Gövde okunmadan kapatılsaydı istemci 401 yerine kopmuş bağlantı görürdü."""
+    c = ui()
+    status, answer = c.call("/api/send", {"text": "x" * 5_000_000}, headers={"X-Zincir-Token": None})
+    assert status == 401 and answer["error"]

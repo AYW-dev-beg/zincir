@@ -65,3 +65,12 @@ def test_python_blocks_extraction():
     assert sandbox.python_blocks("```python\na=1\n```\n```bash\nls\n```") == ["a=1"]
     assert sandbox.python_blocks("```\nx = 1\n```") == ["x = 1"]  # etiketsiz tek blok, geçerli Python
     assert sandbox.python_blocks("```\nbu python değil\n```") == []
+
+
+@pytest.mark.parametrize("output, success", [
+    ("Error rate: 5%", True), ("custom exception: 0 kayıt", True), ("Error: dosya yok", False),
+])
+def test_only_reported_errors_ask_for_fix(make_session, output, success):
+    s = make_session(f"```python\nprint({output!r})\n```", "düzeltme yok", code_policy="always")
+    r = send(s, "x", use_rag=False)
+    assert r.code_runs[0].success is success and len(r.code_runs) == (1 if success else 2)

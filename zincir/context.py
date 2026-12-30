@@ -4,9 +4,12 @@
 """
 from __future__ import annotations
 
+import contextlib
+import socket
 import threading
+from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from .events import Event, EventHandler, State, Status
 from .i18n import t
@@ -53,9 +56,53 @@ class CallContext:
             self.on_event(make_status(state, detail))
 
 
+class RequestAborted(BaseException):
+    """İptal edilen isteğin thread'inden çıkar. BaseException: SDK'lar bunu bağlantı hatası sanıp isteği yeniden göndermesin."""
+
+
+class RequestAbort:
+    """Süren sağlayıcı isteğini başka bir thread'den keser: o an okunan/yazılan soketi kapatır, sonraki her denemeyi durdurur.
+
+    Soket yalnızca okuma/yazma sürerken tutulur; havuza dönüp başka bir isteğe geçmiş bağlantı kapatılmaz.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._socket: Any = None
+        self._aborted = False
+
+    def check(self) -> None:
+        if self._aborted:
+            raise RequestAborted
+
+    @contextlib.contextmanager
+    def using(self, sock: Any) -> Iterator[None]:
+        with self._lock:
+            self.check()
+            self._socket = sock
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._socket = None
+
+    def abort(self) -> None:
+        with self._lock:
+            self._aborted = True
+            if isinstance(self._socket, socket.socket):
+                try:
+                    socket.socket.shutdown(self._socket, socket.SHUT_RDWR)  # SSLSocket.shutdown süren okumanın durumunu bozar
+                except OSError:
+                    pass  # bağlantı zaten kapanmış
+
+
+# Akışı okuyan thread'in isteği (streaming.py kurar, providers.py'deki bağlantı kancası okur).
+CURRENT_ABORT: ContextVar[RequestAbort | None] = ContextVar("current_abort", default=None)
+
+
 def taint(ctx: CallContext) -> dict:
     """Güvenilmeyen turun hafızaya yazılan mesajlarına eklenen işaret (meta)."""
     return {} if ctx.trusted else {"untrusted": True}
 
 
-__all__ = ["CallContext", "make_status", "taint"]
+__all__ = ["CallContext", "make_status", "taint", "RequestAbort", "RequestAborted", "CURRENT_ABORT"]

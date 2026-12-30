@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import pytest
 
 from zincir import send
-from zincir.providers import ProviderConnectionError, ProviderRateLimit
+from zincir.providers import ProviderConnectionError, ProviderRateLimit, ProviderTimeout, StreamEvent
 from zincir.settings import ThinkingOptions
 from zincir.testing import Reply
 
@@ -314,3 +315,45 @@ def test_single_string_is_one_item(make_session, fake):
     assert len(asyncio.run(asend_all(s, "abcd", use_rag=False))) == 1
     assert len(asyncio.run(abatch("abcd", "fake", "m", use_rag=False))) == 1
     assert len(fake.calls) == 4
+
+
+def test_cancel_does_not_wait_for_first_token(make_session, fake):
+    """İlk parça gecikirken (model yükleme) iptal hemen etkili olur; kancasız sağlayıcının akışı arka planda kapanır."""
+
+    release, waiting, closed, cancel = (threading.Event() for _ in range(4))
+
+    def stream(model, messages, options=None, think=None):
+        try:
+            waiting.set()
+            release.wait(10)
+            yield StreamEvent(content="geç")
+        finally:
+            closed.set()
+
+    fake.stream = stream
+    threading.Thread(target=lambda: (waiting.wait(10), cancel.set()), daemon=True).start()
+    s = make_session()
+    started = time.perf_counter()
+    r = send(s, "x", cancel=cancel, use_rag=False)
+    assert r.error_kind == "cancelled" and time.perf_counter() - started < 5 and not closed.is_set()
+    release.set()
+    assert closed.wait(5)
+
+
+def test_provider_error_passes_through_cancellable_stream(make_session):
+    r = make_session(Reply(error=ProviderTimeout("süre doldu"))).send("x", cancel=threading.Event(), use_rag=False)
+    assert r.error_kind == "timeout" and r.retryable
+
+
+def test_truncated_output_warns(make_session):
+    s = make_session(Reply("yarım kal", truncated=True), "tam")
+    r = send(s, "x", use_rag=False)
+    assert r.ok and r.text == "yarım kal" and any("token sınırında" in w for w in r.warnings)
+    assert send(s, "x", use_rag=False).warnings == []
+
+
+def test_cancel_before_request_has_no_cost_warning(make_session, fake):
+    cancel = threading.Event()
+    cancel.set()
+    r = make_session().send("x", cancel=cancel, use_rag=False)
+    assert r.error_kind == "cancelled" and r.warnings == [] and fake.calls == []

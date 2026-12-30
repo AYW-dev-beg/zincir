@@ -154,6 +154,7 @@ class ProviderConfig:
     models: dict = field(default_factory=dict)  # sağlayıcı -> varsayılan model; ollama için yoksa yüklü olan seçilir
     api_keys: dict = field(default_factory=dict, repr=False)  # sağlayıcı -> anahtar; yoksa <SAĞLAYICI>_API_KEY
     base_urls: dict = field(default_factory=dict)  # sağlayıcı -> adres; yoksa <SAĞLAYICI>_BASE_URL
+    timeout: float | None = None  # saniye, yeni veri gelmeden en fazla bekleme; None -> bulutta 120, Ollama'da sınırsız
     options: dict = field(default_factory=dict)  # sağlayıcı -> o sağlayıcıya özel üretim ayarları (cfg.gen'in üstüne)
     # USD / 1M token; kendi fiyatlarınız (gömülü prices.json'dan önceliklidir). Biçim: pricing.py. Yerel -> ücretsiz.
     prices: dict = field(default_factory=lambda: {

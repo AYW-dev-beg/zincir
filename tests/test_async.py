@@ -111,8 +111,9 @@ def test_astream_cancel_and_early_exit(make_session):
         cancelled = stream.result
 
         async with astream(s, "b", use_rag=False) as second:
-            async for _ev in second:
-                break  # erken çıkış: __aexit__ turu durdurur
+            async for ev in second:
+                if isinstance(ev, TextDelta):  # istek gönderildi
+                    break  # erken çıkış: __aexit__ turu durdurur
         last = await asend(s, "c", use_rag=False)
         return cancelled, last
 

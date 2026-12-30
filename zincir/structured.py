@@ -54,7 +54,7 @@ class SchemaSpec:
 
     def parse(self, text: str) -> Any:
         """Model metninden r.data üretir; uymazsa SchemaValidationError."""
-        raw = extract_json(text)
+        raw = extract_json(text, "[" if self.json_schema.get("type") == "array" else "{")
         try:
             value = json.loads(raw)
         except json.JSONDecodeError as err:
@@ -73,19 +73,33 @@ class SchemaSpec:
 _FENCE = re.compile(r"```(?:json|JSON)?\s*\n(.*?)\n\s*```", re.DOTALL)
 
 
-def extract_json(text: str) -> str:
-    """Model metninden JSON kısmını ayıklar: kod bloğu varsa içi, yoksa ilk dengeli {...}/[...] bloğu."""
+def extract_json(text: str, opening: str = "{") -> str:
+    """Model metninden JSON kısmını ayıklar: kod bloğu varsa içi, yoksa dengeli {...}/[...] bloklarından geçerli JSON olup
+    `opening` ile başlayan ilki ("Kaynak [1]: {...}" içinde nesne). Öylesi yoksa ilk blok."""
     text = (text or "").strip()
     fenced = _FENCE.search(text)
     if fenced:
         return fenced.group(1).strip()
-    starts = [i for i in (text.find("{"), text.find("[")) if i != -1]
-    if not starts:
-        return text
-    start = min(starts)
-    depth, in_str, escape = 0, False, False
-    for i in range(start, len(text)):
-        ch = text[i]
+    blocks = _balanced_blocks(text)
+    for block in blocks:
+        if block.startswith(opening) and _is_json(block):
+            return block
+    return blocks[0] if blocks else text
+
+
+def _is_json(text: str) -> bool:
+    try:
+        json.loads(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _balanced_blocks(text: str) -> list[str]:
+    """En dıştaki {...}/[...] blokları; sonuncusu kapanmamış olabilir."""
+    blocks: list[str] = []
+    start, depth, in_str, escape = 0, 0, False, False
+    for i, ch in enumerate(text):
         if in_str:
             if escape:
                 escape = False
@@ -93,16 +107,21 @@ def extract_json(text: str) -> str:
                 escape = True
             elif ch == '"':
                 in_str = False
-            continue
-        if ch == '"':
-            in_str = True
         elif ch in "{[":
+            if depth == 0:
+                start = i
             depth += 1
+        elif depth == 0:
+            continue  # blok dışındaki tırnak ve kapanışlar düz metindir
+        elif ch == '"':
+            in_str = True
         elif ch in "}]":
             depth -= 1
             if depth == 0:
-                return text[start:i + 1]
-    return text[start:]
+                blocks.append(text[start:i + 1])
+    if depth:
+        blocks.append(text[start:])
+    return blocks
 
 
 # ── şema -> SchemaSpec ──

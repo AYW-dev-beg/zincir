@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 
 from . import ollama_server
+from .context import CURRENT_ABORT
 from .i18n import t
 from .prompts import get_prompt
 from .settings import FIELD_ALIASES, Config, GenerationOptions, ThinkingOptions
@@ -110,6 +111,38 @@ class ProviderSettings:
     auto_start: bool = False  # yalnızca Ollama: yerel sunucu kapalıysa başlat
 
 
+
+
+def _guard_connection(event: str, info: Dict[str, Any]) -> None:
+    """httpcore izleme kancası: açılan bağlantının okuma ve yazmalarını süren isteğin RequestAbort'una bağlar. Bağlantı
+    havuzda yeniden kullanılınca da geçerlidir: hangi isteğin okuduğuna her okumada bakılır."""
+    if not event.endswith(("connect_tcp.complete", "start_tls.complete")):
+        return
+    stream = info["return_value"]
+    sock = stream.get_extra_info("socket")
+
+    def guarded(method: Callable[..., Any]) -> Callable[..., Any]:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            abort = CURRENT_ABORT.get()
+            if abort is None:
+                return method(*args, **kwargs)
+            with abort.using(sock):
+                return method(*args, **kwargs)
+        return call
+
+    stream.read, stream.write = guarded(stream.read), guarded(stream.write)
+
+
+def _on_request(request: Any) -> None:
+    abort = CURRENT_ABORT.get()
+    if abort is not None:
+        abort.check()  # iptalden sonra SDK'nın yeniden denemesi yeni (ücretli) istek göndermesin
+    request.extensions = {**request.extensions, "trace": _guard_connection}
+
+
+def _http_hooks() -> Dict[str, Any]:
+    """SDK'ların httpx istemcisine verilen ayar: iptal, süren isteğin bağlantısını hemen kapatabilsin."""
+    return {"event_hooks": {"request": [_on_request]}}
 
 
 def _flatten_parts(message: Message) -> list:
@@ -261,6 +294,7 @@ class StreamEvent:
     # Model araç çağırdıysa (akışın sonunda bir kez): asistan mesajının tam parçaları. Sonuçlarla birlikte AYNEN geri
     # gönderilir; düşünme parçaları ve imzalar bazı sağlayıcılarda zorunludur.
     parts: Optional[List[Any]] = None
+    truncated: bool = False  # çıktı token sınırında kesildi (sağlayıcının bitiş nedeni); yalnızca son parçada
 
 
 class Provider(ABC):
@@ -353,14 +387,12 @@ class OllamaProvider(Provider):
 
     def __init__(self, settings: Optional[ProviderSettings] = None):
         settings = settings or ProviderSettings()
-        self.host, self.auto_start = settings.base_url, settings.auto_start
+        self.host, self.auto_start, self.timeout = settings.base_url, settings.auto_start, settings.timeout
         self._sdk: Any = None
 
     def _client(self) -> Any:
-        if self.host is None:
-            return _ollama()  # adres: OLLAMA_HOST ya da 127.0.0.1:11434
-        if self._sdk is None:
-            self._sdk = _ollama().Client(host=self.host)
+        if self._sdk is None:  # host None: OLLAMA_HOST ya da 127.0.0.1:11434
+            self._sdk = _ollama().Client(host=self.host, timeout=self.timeout or None, **_http_hooks())
         return self._sdk
 
     def _open_stream(self, kwargs: Dict[str, Any]) -> Iterator[Any]:
@@ -482,6 +514,7 @@ class OllamaProvider(Provider):
                     content=msg.get("content") or "",
                     thinking=msg.get("thinking") or "",
                     usage=self._usage_from_chunk(chunk, first_token_sec) if chunk.get("done") else None,
+                    truncated=chunk.get("done_reason") == "length",
                 )
         except Exception as exc:
             wrapped = _wrap_ollama_error(exc, model, self.host)
@@ -582,6 +615,7 @@ class OpenAICompatibleProvider(Provider):
             api_key=self.api_key or "EMPTY",
             base_url=self.base_url,
             timeout=settings.timeout or DEFAULT_TIMEOUT,
+            http_client=openai.DefaultHttpxClient(**_http_hooks()),
         )
 
     # ── istek ──
@@ -695,6 +729,7 @@ class OpenAICompatibleProvider(Provider):
         usage_obj = None
         sdk_stream = None
         full_text, full_thinking = "", ""
+        truncated = False
         pending: Dict[Any, Dict[str, str]] = {}  # araç çağrıları parça parça gelir: index -> {id, name, arguments}
         try:
             sdk_stream = self._create(params)
@@ -703,6 +738,7 @@ class OpenAICompatibleProvider(Provider):
                 if found is not None:
                     usage_obj = found
                 choices = getattr(chunk, "choices", None) or []
+                truncated = truncated or bool(choices) and getattr(choices[0], "finish_reason", None) == "length"
                 if not choices or getattr(choices[0], "delta", None) is None:
                     continue
                 delta = choices[0].delta
@@ -736,7 +772,8 @@ class OpenAICompatibleProvider(Provider):
             calls = [ToolCallPart(c["id"] or _new_call_id(), c["name"], _parse_arguments(c["arguments"]))
                      for c in pending.values() if c["name"]]
             yield StreamEvent(parts=_assistant_parts(full_thinking, full_text, calls, self.name))
-        yield StreamEvent(usage=self._build_usage(usage_obj, started, first_token_at, prompt_chars, generated_chars))
+        yield StreamEvent(usage=self._build_usage(usage_obj, started, first_token_at, prompt_chars, generated_chars),
+                          truncated=truncated)
 
     @staticmethod
     def _collect_tool_call(pending: Dict[Any, Dict[str, str]], piece: Any) -> None:
@@ -838,7 +875,8 @@ class AnthropicProvider(Provider):
         except ImportError as exc:
             raise ProviderPackageMissing(t("provider.package_missing", package="anthropic", extra="anthropic")) from exc
         self._anthropic = anthropic
-        kwargs: Dict[str, Any] = {"api_key": settings.api_key, "timeout": settings.timeout or DEFAULT_TIMEOUT}
+        kwargs: Dict[str, Any] = {"api_key": settings.api_key, "timeout": settings.timeout or DEFAULT_TIMEOUT,
+                                  "http_client": anthropic.DefaultHttpxClient(**_http_hooks())}
         if settings.base_url:
             kwargs["base_url"] = settings.base_url
         self._sdk = anthropic.Anthropic(**kwargs)
@@ -954,7 +992,7 @@ class AnthropicProvider(Provider):
             generated_chars = 0
             input_tokens: Optional[int] = None
             output_tokens: Optional[int] = None
-            emitted = False
+            emitted = truncated = False
             try:
                 with self._sdk.messages.stream(**params) as sdk_stream:
                     for event in sdk_stream:
@@ -971,6 +1009,8 @@ class AnthropicProvider(Provider):
                             usage = getattr(event, "usage", None)
                             if usage is not None and getattr(usage, "output_tokens", None) is not None:
                                 output_tokens = usage.output_tokens
+                            stop_reason = getattr(getattr(event, "delta", None), "stop_reason", None)
+                            truncated = stop_reason in ("max_tokens", "model_context_window_exceeded")
                         elif etype == "content_block_start":  # düşünme ve araç çağrısı da üretimdir
                             if first_token_at is None:
                                 first_token_at = time.perf_counter()
@@ -1015,7 +1055,7 @@ class AnthropicProvider(Provider):
             prompt_sec=first - started,
             eval_sec=ended - first,
             raw={"provider": self.name, "estimated": estimated},
-        ))
+        ), truncated=truncated)
 
     def _is_thinking_rejection(self, exc: Exception) -> bool:
         return isinstance(exc, self._anthropic.BadRequestError) and "thinking" in str(exc).lower()
@@ -1064,6 +1104,8 @@ class GeminiProvider(Provider):
         http: Dict[str, Any] = {"timeout": int((settings.timeout or DEFAULT_TIMEOUT) * 1000)}  # milisaniye
         if settings.base_url:
             http["base_url"] = settings.base_url
+        if "client_args" in types.HttpOptions.model_fields:  # eski SDK'da yok: iptal ilk parçayı bekler
+            http["client_args"] = _http_hooks()
         self._sdk = genai.Client(api_key=settings.api_key, http_options=types.HttpOptions(**http))
 
     def build_request(self, model, messages, options=None, think=None):
@@ -1139,7 +1181,7 @@ class GeminiProvider(Provider):
         first_token_at: Optional[float] = None
         generated_chars = 0
         meta = None
-        full_text, calls = "", []
+        full_text, calls, truncated = "", [], False
         try:
             for chunk in self._sdk.models.generate_content_stream(model=model, contents=contents, config=config):
                 if getattr(chunk, "usage_metadata", None) is not None:
@@ -1148,6 +1190,8 @@ class GeminiProvider(Provider):
                 if feedback is not None and getattr(feedback, "block_reason", None):
                     raise ProviderBlocked(t("gemini.blocked", reason=feedback.block_reason))
                 candidates = getattr(chunk, "candidates", None) or []
+                finish = getattr(candidates[0], "finish_reason", None) if candidates else None
+                truncated = truncated or getattr(finish, "name", finish) == "MAX_TOKENS"
                 content = getattr(candidates[0], "content", None) if candidates else None
                 for part in getattr(content, "parts", None) or []:
                     call = getattr(part, "function_call", None)
@@ -1191,7 +1235,7 @@ class GeminiProvider(Provider):
             prompt_sec=first - started,
             eval_sec=ended - first,
             raw={"provider": self.name, "estimated": estimated},
-        ))
+        ), truncated=truncated)
 
     def _wrap_error(self, exc: Exception, model: str) -> ProviderError:
         if isinstance(exc, self._errors.APIError):
@@ -1230,7 +1274,7 @@ def provider_settings(cfg: Config, name: str) -> ProviderSettings:
     """API anahtarı ve base_url: cfg.provider.api_keys / base_urls, yoksa <AD>_API_KEY / <AD>_BASE_URL."""
     api_key = _clean_key(cfg.provider.api_keys.get(name) or _env_api_key(name))
     base_url = cfg.provider.base_urls.get(name) or os.environ.get(f"{name.upper()}_BASE_URL")
-    return ProviderSettings(api_key=api_key or None, base_url=base_url or None,
+    return ProviderSettings(api_key=api_key or None, base_url=base_url or None, timeout=cfg.provider.timeout or None,
                             auto_start=name == "ollama" and cfg.ollama.auto_start)
 
 

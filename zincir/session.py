@@ -64,9 +64,11 @@ class LazySearchEngine:
             try:
                 self._engine = self._factory(self._report)
             except FileNotFoundError as err:
-                # belge dosyası yok: RAG kullanılmıyor demektir (kütüphane kullanımında olağan), uyarı verme
-                self._failed = True
-                self._report("log", t("rag.off", error=err))
+                if self._available():  # liste dosyası var, eksik olan başka bir dosya: sessizce belgesiz cevaplama
+                    self._report("warn", t("rag.retry_later", error=err))
+                else:  # belge dosyası yok: RAG kullanılmıyor demektir (kütüphane kullanımında olağan), uyarı verme
+                    self._failed = True
+                    self._report("log", t("rag.off", error=err))
             except (ValueError, ImportError, TypeError) as err:
                 # kalıcı sorun (paket yok, yol tanımsız, hatalı parametre): bu oturumda tekrar deneme
                 self._failed = True
