@@ -246,9 +246,9 @@ class BaseEngine:
         return int(self.cfg.memory.context_window or self.cfg.ollama.num_ctx)
 
     def _resolve_token_limit(self) -> int:
-        """Özetleme eşiği (token).
+        """Özetleme eşiği (token); 0 -> özetleme kapalı.
 
-        None -> bağlam penceresinin %70'i; 1-100 arası sayı ya da "70%" -> yüzde; 100'den büyük -> mutlak token.
+        None -> bağlam penceresinin %70'i; 1-100 arası sayı ya da "70%" -> yüzde; 100'den büyük -> mutlak token; 0 -> kapalı.
         (100 token'dan küçük mutlak sınır anlamsız olduğundan küçük sayılar yüzde olarak yorumlanır.)
         """
         value = self.cfg.memory.summarize_at
@@ -261,13 +261,17 @@ class BaseEngine:
                 percent = float(value.strip()[:-1])
             else:
                 number = float(value)
-                if 0 < number <= 100:
+                if number <= 100:
                     percent = number
                 else:
                     absolute = int(number)
+            if percent is not None and percent < 0:
+                raise ValueError(value)
         except (TypeError, ValueError):
             self._emit("warn", t("engine.bad_token_limit", value=repr(value)))
             percent = 70.0
+        if percent == 0:
+            return 0
         if percent is not None:
             absolute = int(self._context_window() * min(max(percent, 1.0), 100.0) / 100.0)
         return max(int(absolute or 0), 1)
@@ -572,6 +576,8 @@ class BaseEngine:
 
     def _maybe_summarize(self, ctx: CallContext):
         if ctx.cancelled():  # durdurulan tur yeni bir model çağrısı başlatmasın; eşik aşıldıysa sonraki turda özetlenir
+            return
+        if getattr(self.memory, "max_token_limit", None) == 0:  # summarize_at=0; kendi hafızasını yazan bunu denetlemeyebilir
             return
         if not (hasattr(self.memory, "should_summarize") and self.memory.should_summarize()):
             return

@@ -363,6 +363,12 @@ def test_reader_stays_on_its_own_turn(ui):
     assert event["text"] == "iki"
 
 
+@pytest.mark.parametrize("path", ["/api/cancel", "/api/new"])
+def test_unused_body_is_read(ui, path):
+    """Gövdeyi kullanmayan yollar da okur; yoksa bağlantı kopar (Windows'ta "{}" ile bile arada bir)."""
+    assert ui().call(path, {"x": "x" * 5_000_000}) == (200, {})
+
+
 def test_rejected_upload_still_gets_the_reason(ui):
     """Gövde okunmadan kapatılsaydı istemci 401 yerine kopmuş bağlantı görürdü."""
     c = ui()

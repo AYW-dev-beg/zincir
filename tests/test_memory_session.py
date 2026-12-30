@@ -39,6 +39,24 @@ def test_token_limit_parsing(make_session):
         assert eng._resolve_token_limit() == expected
 
 
+@pytest.mark.parametrize("value", [0, "0", "0%"])
+def test_zero_turns_summaries_off(make_session, fake, value):
+    s = make_session(*[Reply("c", usage=Usage(prompt_tokens=10**6))] * 5)
+    s.cfg.set("memory.summarize_at", value)
+    for _ in range(5):
+        r = send(s, "x", use_rag=False)
+        assert r.ok and r.warnings == [] and list(r.cost_parts) == ["answer"]
+    assert len(fake.calls) == 5 and not s.assistant.memory.should_summarize()
+
+
+@pytest.mark.parametrize("value", [-1, -0.5, "-5%", "çok"])
+def test_invalid_summary_limit_warns_and_uses_default(make_session, value):
+    s = make_session("c")
+    s.cfg.set("memory.summarize_at", value)
+    assert any("summarize_at" in w for w in send(s, "x", use_rag=False).warnings)
+    assert s.assistant.memory.max_token_limit == int(32768 * 0.7)
+
+
 def test_recording_and_resume(make_session, fake):
     s = make_session("cevap 1", "cevap 2", record=True, title="Deneme Oturumu")
     send(s, "soru 1", use_rag=False)

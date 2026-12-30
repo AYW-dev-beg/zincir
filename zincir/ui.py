@@ -386,7 +386,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         app = self.server.app
         self._serve({"/api/send": self._send_turn, "/api/approve": lambda: app.answer(self._body()),
-                     "/api/cancel": app.cancel, "/api/new": app.reset,
+                     "/api/cancel": lambda: self._without_body(app.cancel), "/api/new": lambda: self._without_body(app.reset),
                      "/api/models": lambda: {"models": app.models(str(self._body().get("provider")))}})
 
     def _serve(self, routes: dict[str, Callable[[], Any]]) -> None:
@@ -430,11 +430,15 @@ class _Handler(BaseHTTPRequestHandler):
         while size > 0:
             size -= len(self.rfile.read(min(size, 1 << 20)) or b" " * size)
 
-    def _reject(self, status: int, data: Any) -> None:
+    def _without_body(self, action: Callable[[], Any]) -> Any:
+        """Gövdeyi kullanmayan iş: gövde yine de okunup atılır."""
         length = self.headers.get("Content-Length") or ""
         if length.isdecimal() and int(length) <= MAX_BODY:
             self._skip_body(int(length))
-        self._json(status, data)
+        return action()
+
+    def _reject(self, status: int, data: Any) -> None:
+        self._without_body(lambda: self._json(status, data))
 
     def _headers(self, status: int, kind: str, length: int | None = None, policy: str = "default-src 'none'") -> None:
         self.send_response(status)

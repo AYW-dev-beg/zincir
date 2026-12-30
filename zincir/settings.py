@@ -174,7 +174,8 @@ class ThinkingConfig:
 @dataclass
 class MemoryConfig:
     max_messages: int = 12  # kayıttan açılan oturumda bağlama alınan son mesaj sayısı
-    # Özetleme eşiği: None -> bağlam penceresinin %70'i; 1-100 arası sayı veya "70%" -> yüzde; 100'den büyük -> token
+    # Özetleme eşiği: None -> bağlam penceresinin %70'i; 1-100 arası sayı veya "70%" -> yüzde; 100'den büyük -> token;
+    # 0 -> kapalı (geçmiş kısaltılmaz, uzun sohbet pencereye sığmayabilir)
     summarize_at: int | float | str | None = None
     context_window: int | None = None  # token; None -> cfg.ollama.num_ctx
 
