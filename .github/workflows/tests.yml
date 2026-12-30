@@ -26,6 +26,16 @@ jobs:
       - run: pip install -e ".[all,dev]" fastapi httpx
       - run: pytest
 
+  minimum:  # pyproject.toml'daki en düşük sürümler gerçekten çalışıyor mu
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - run: pip install uv && uv pip install --system --resolution lowest-direct -e ".[all,dev]" "fastapi>=0.115" "httpx>=0.27"
+      - run: uv pip list --system && pytest
+
   package:  # kurulan paket gerçekten çalışıyor mu (kaynak klasörün dışında denenir)
     runs-on: ubuntu-latest
     steps:
