@@ -204,6 +204,6 @@ with use_fake_provider(FakeProvider(["fixed answer"])):
 ## More
 
 - [README](https://github.com/AYW-dev-beg/zincir/blob/main/README.md): full guide (mostly Turkish)
-- [Examples](https://github.com/AYW-dev-beg/zincir/tree/main/examples): 17 complete programs
+- [Examples](https://github.com/AYW-dev-beg/zincir/tree/main/examples): 18 complete programs
 - [SECURITY.md](https://github.com/AYW-dev-beg/zincir/blob/main/SECURITY.md): untrusted input, tools, code execution
 - [Settings](https://github.com/AYW-dev-beg/zincir/blob/main/zincir/settings.py): every setting with its default

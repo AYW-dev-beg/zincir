@@ -1,0 +1,7 @@
+NORTHWIND HOSTING
+INVOICE  NH-318           2026-12-08
+
+Server, December     1 x 80.00 EUR
+Backup storage       1 x 20.00 EUR
+VAT                  20.00 EUR
+TOTAL                120.00 EUR

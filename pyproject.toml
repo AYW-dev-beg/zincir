@@ -53,4 +53,5 @@ addopts = "-q"
 [tool.hatch.build.targets.sdist]
 exclude = [
   "zincir_venv",
+  "docs/*.gif",
 ]

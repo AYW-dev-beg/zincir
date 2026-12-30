@@ -1,0 +1,7 @@
+QUICKSTEP PARCEL LTD.
+INVOICE  QP-5570          2026-12-15
+
+Domestic delivery    18 x 60.00 EUR
+Boxes                18 x 10.00 EUR
+VAT                  252.00 EUR
+TOTAL                1,612.00 EUR
