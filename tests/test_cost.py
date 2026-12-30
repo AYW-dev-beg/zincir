@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 
 import pytest
 
 from zincir import asend_all, new_session, send, send_all
-from zincir.events import TextDelta
+from zincir.events import Status, TextDelta
 from zincir.providers import ProviderTimeout, Usage
 from zincir.settings import make_config
 from zincir.testing import Reply
@@ -57,6 +59,37 @@ def test_summary_is_counted_and_not_shown(priced):
     assert results[2].metrics.session_cost == 4.0
     assert "ÖZET" not in "".join(e.text for e in events if isinstance(e, TextDelta))
     assert any("ÖZET" in m.text for m in s.assistant.memory.messages_history)
+
+
+@pytest.mark.parametrize("paid, sent", [(True, True), (False, True), (True, False)])
+def test_cancel_during_summary(priced, fake, paid, sent):
+    """Özet yarıda bırakılır: cevap ve geçmiş korunur, tek uyarı olası ücrettir; sonraki turda yeniden özetlenir."""
+    s = priced(reply("a"), reply("b"), reply("c"), *[reply("x" * 400, chunk_size=4, delay=0.1)] * sent, reply("d"), reply("ÖZET"),
+               config={"memory": {"summarize_at": 999}})
+    if not paid:
+        s.cfg.provider.prices["fake"]["m"] = (0.0, 0.0)
+    send_all(s, ["x", "x"])
+    cancel, at = threading.Event(), []
+
+    def on_event(event):
+        if isinstance(event, Status) and event.state == "summarizing":
+            at.append(time.perf_counter())
+            threading.Timer(0.5, cancel.set).start() if sent else cancel.set()
+    r = send(s, "x", cancel=cancel, on_event=on_event)
+    assert at and time.perf_counter() - at[0] < 3
+    assert r.ok and r.text == "c" and list(r.cost_parts) == ["answer"]
+    assert len(fake.calls) == 3 + sent and len(r.warnings) == (paid and sent) and all("ücret" in w for w in r.warnings)
+    history = s.assistant.memory.messages_history
+    assert [m.text for m in history if m.role == "assistant"] == ["a", "b", "c"]
+    assert send(s, "x").text == "d" and any("ÖZET" in m.text for m in s.assistant.memory.messages_history)
+
+
+def test_cancelled_turn_starts_no_summary(priced, fake):
+    s = priced(reply("a"), reply("b"), reply("yarım kalan cevap", chunk_size=3), config={"memory": {"summarize_at": 999}})
+    send_all(s, ["x", "x"])
+    cancel = threading.Event()
+    r = send(s, "x", cancel=cancel, on_event=lambda e: isinstance(e, TextDelta) and cancel.set())
+    assert r.ok and r.interrupted and len(fake.calls) == 3
 
 
 def test_summary_uses_session_model_price(priced):

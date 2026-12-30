@@ -58,7 +58,7 @@ from .metrics import (
     Metrics, MetricsTracker, ModelCall, add_attempt, cost_parts, format_cost, total_usage, unpriced_note,
 )
 from .recording import EventingMemory, Recorder, list_sessions
-from .streaming import consume_stream
+from .streaming import StreamCancelled, consume_stream, read_quietly
 from .tool_runner import ToolRun, ToolRunner, expand_tools, history_note, to_tools
 from .rag import (
     RagThresholds,
@@ -571,6 +571,8 @@ class BaseEngine:
         )
 
     def _maybe_summarize(self, ctx: CallContext):
+        if ctx.cancelled():  # durdurulan tur yeni bir model çağrısı başlatmasın; eşik aşıldıysa sonraki turda özetlenir
+            return
         if not (hasattr(self.memory, "should_summarize") and self.memory.should_summarize()):
             return
         self._require_local(self.provider_name, self.model_name, ask_server=True)  # tur başka bir hedefe gitmiş olabilir
@@ -583,12 +585,19 @@ class BaseEngine:
             ctx.status("summarizing")
             with tracing.span(f"chat {self.model_name}", attributes, kind="client") as current:
                 # Özet metni kullanıcıya gösterilmez: olay gönderilmez, yarım kalan özet de kullanılmaz (hata yükselir).
-                for event in self.provider.stream(self.model_name, messages, options=options,
-                                                  think=ThinkingOptions(enabled=False)):
-                    pieces.append(event.content)
-                    usage = event.usage or usage
-                    if event.truncated:
-                        self._emit("warn", t("stream.truncated", phase="summary"))
+                stream = self.provider.stream(self.model_name, messages, options=options, think=ThinkingOptions(enabled=False))
+                try:
+                    for event in read_quietly(stream, ctx):
+                        pieces.append(event.content)
+                        usage = event.usage or usage
+                        if event.truncated:
+                            self._emit("warn", t("stream.truncated", phase="summary"))
+                except StreamCancelled as stop:
+                    # Cevap tamam, geçmiş olduğu gibi kalır: özetin yarım kaldığı bildirilmez, yalnızca olası ücret.
+                    price = resolve_price(self.cfg.provider.prices, self.provider_name, self.model_name)
+                    if stop.requested and price != Price(0.0, 0.0):
+                        self._emit("warn", t("stream.cancelled_cost"))
+                    return ""
                 if usage is not None:
                     tracing.set_attributes(current, {"gen_ai.usage.input_tokens": usage.prompt_tokens,
                                                      "gen_ai.usage.output_tokens": usage.generation_tokens})
