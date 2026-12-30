@@ -362,6 +362,24 @@ def test_cancel_closes_connection_before_first_token(silent, name, package, mode
     assert len(silent.requests) == 1
 
 
+def test_anthropic_reports_input_before_text(server):
+    """Gerçek SDK: girdi (önbellek dahil) ilk metinden önce gelir, sondaki kesin sayı onun yerine geçer."""
+    pytest.importorskip("anthropic")
+    server.replies = [sse(
+        {"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant", "model": "c", "content": [],
+         "stop_reason": None, "stop_sequence": None,
+         "usage": {"input_tokens": 10, "cache_read_input_tokens": 5, "output_tokens": 1}}},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Al."}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 4}},
+        {"type": "message_stop"}, named=True)]
+    provider = new_session("anthropic", "claude-haiku-5-5", api_key="x", base_url=server.url).assistant.provider
+    first, *middle, last = provider.stream("claude-haiku-5-5", [{"role": "user", "content": "?"}])
+    assert first.usage.partial and first.usage.prompt_tokens == 15 and [e.content for e in middle] == ["Al."]
+    assert not last.usage.partial and (last.usage.prompt_tokens, last.usage.generation_tokens) == (15, 4)
+
+
 def test_client_still_works_after_abort(silent, server):
     """İptal yalnızca o isteği keser; aynı istemci sonraki turda çalışır, bağlantı da yeniden kullanılır."""
     pytest.importorskip("openai")

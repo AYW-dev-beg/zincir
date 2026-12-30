@@ -113,7 +113,7 @@ def _speed(calls: Iterable[ModelCall]) -> float:
 
 
 def _is_estimated(usage) -> bool:
-    return usage is None or (isinstance(usage.raw, dict) and bool(usage.raw.get("estimated")))
+    return usage is None or usage.partial or (isinstance(usage.raw, dict) and bool(usage.raw.get("estimated")))
 
 
 def sum_costs(costs: Iterable[float | None]) -> float | None:

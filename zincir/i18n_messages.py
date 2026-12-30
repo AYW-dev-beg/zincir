@@ -1246,6 +1246,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         'en': 'Cancelled after the request was sent: the provider may still charge for it. The amount is unknown and not in the cost.',
         'tr': 'İstek gönderildikten sonra iptal edildi: sağlayıcı ücret yazmış olabilir. Tutar bilinmiyor, maliyete katılmadı.',
     },
+    'stream.cancelled_cost_estimated': {
+        'en': 'Cancelled midway: the cost is an estimate. Input tokens were reported by the provider, output tokens are estimated from the text received.',
+        'tr': 'Yarıda iptal edildi: maliyet tahminidir. Girdi token sayısını sağlayıcı bildirdi, çıktı gelen metinden tahmin edildi.',
+    },
     'stream.interrupted': {
         'en': 'Stream interrupted ({kind}: {error}); the received part was kept.',
         'tr': 'Akış yarıda kesildi ({kind}: {error}); alınan kısım korundu.',

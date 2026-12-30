@@ -6,6 +6,7 @@ on_content/on_thinking yalnızca "answer" ve "recovery" akışlarında çağrıl
 from __future__ import annotations
 
 import contextvars
+import dataclasses
 import queue
 import threading
 from typing import Any, Callable, Iterator
@@ -99,6 +100,11 @@ def read_quietly(stream_response, ctx: CallContext) -> Iterator[Any]:
         reader.close()
 
 
+def estimate_output(usage, chars: int):
+    """Yarıda kalan akışın kullanımı: girdi sağlayıcının sayısı, çıktı gelen metinden tahmin (4 karakter = 1 token)."""
+    return dataclasses.replace(usage, generation_tokens=max(usage.generation_tokens, chars // 4))
+
+
 def _close(events: Any) -> None:
     """Sağlayıcı bağlantısını bırakır."""
     close = getattr(events, "close", None)
@@ -112,7 +118,7 @@ def _close(events: Any) -> None:
 def consume_stream(stream_response, ctx: CallContext, phase: str = "answer", messages=None, *,
                    emit: Callable[[str, str], None], mark_interrupted: bool = False, parts: list | None = None, paid: bool = False):
     """Akışı tüketir: (metin, usage, kesildi_mi) + OpenTelemetry "chat {model}" span'i (GenAI semantik kuralları).
-    paid: model ücretsiz değil; istek gittikten sonra iptal edilirse tutarın bilinmediği uyarısı verilir.
+    paid: model ücretsiz değil; istek gittikten sonra iptal edilirse tutarın bilinmediği ya da tahmin olduğu uyarısı verilir.
     parts: verilirse, model araç çağırdığında asistan mesajının tam parçaları buna eklenir."""
     attributes = {
         "gen_ai.operation.name": "chat",
@@ -143,7 +149,8 @@ def _consume(stream_response, ctx: CallContext, phase: str, emit: Callable[[str,
     """
     full_response = ""
     had_thinking = False
-    usage = None  # providers.Usage (akışın son parçasından)
+    usage = None  # providers.Usage (akışın son parçasından; yarıda kalırsa partial)
+    received = 0  # gelen metin ve düşünme, karakter
     interrupted: Exception | None = None
     cancelled = truncated = requested = False
     forward = phase in ("answer", "recovery")
@@ -172,6 +179,7 @@ def _consume(stream_response, ctx: CallContext, phase: str, emit: Callable[[str,
                 usage = event.usage
             if event.parts and parts is not None:
                 parts.extend(event.parts)
+            received += len(event.thinking) + len(event.content)
             if event.thinking:
                 if forward and not had_thinking:
                     ctx.status("thinking")
@@ -193,13 +201,15 @@ def _consume(stream_response, ctx: CallContext, phase: str, emit: Callable[[str,
         elif interrupted is not None:
             _close(events)
 
+    if usage is not None and usage.partial:
+        usage = estimate_output(usage, received)
     cut = interrupted is not None or cancelled
     ctx.send(StreamEnd(phase, full_response, interrupted=cut, cancelled=cancelled))
 
     if had_thinking and not full_response.strip() and not cancelled and not parts:
         emit("warn", t("stream.thinking_without_answer"))
-    if cancelled and requested and usage is None and paid:
-        emit("warn", t("stream.cancelled_cost"))
+    if cancelled and requested and paid and (usage is None or usage.partial):
+        emit("warn", t("stream.cancelled_cost" if usage is None else "stream.cancelled_cost_estimated"))
     if truncated:
         emit("warn", t("stream.truncated", phase=phase))
     if interrupted is not None:

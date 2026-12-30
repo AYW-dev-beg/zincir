@@ -9,7 +9,7 @@ import pytest
 
 from zincir import asend_all, new_session, send, send_all
 from zincir.events import Status, TextDelta
-from zincir.providers import ProviderTimeout, Usage
+from zincir.providers import ProviderTimeout, StreamEvent, Usage
 from zincir.settings import make_config
 from zincir.testing import Reply
 
@@ -90,6 +90,64 @@ def test_cancelled_turn_starts_no_summary(priced, fake):
     cancel = threading.Event()
     r = send(s, "x", cancel=cancel, on_event=lambda e: isinstance(e, TextDelta) and cancel.set())
     assert r.ok and r.interrupted and len(fake.calls) == 3
+
+
+def early_usage(fake, *texts, error=None, on_end=None):
+    """Girdiyi baştan bildiren sağlayıcı (Anthropic gibi): 1000 girdi token'ı; akış biterse kesin sayı 1000 + 7."""
+    def stream(model, messages, options=None, think=None):
+        yield StreamEvent(usage=Usage(prompt_tokens=1000, partial=True))
+        for text in texts:
+            yield StreamEvent(content=text)
+        if on_end is not None:
+            on_end()
+            time.sleep(5)
+        if error is not None:
+            raise error
+        yield StreamEvent(usage=Usage(prompt_tokens=1000, generation_tokens=7))
+    fake.stream = stream
+
+
+@pytest.mark.parametrize("texts, ok", [((), False), (("x" * 40,), True)])
+def test_cancel_keeps_reported_input(priced, fake, texts, ok):
+    s, cancel = priced(), threading.Event()
+    s.cfg.provider.prices["fake"]["m"] = (1000.0, 1000.0)
+    before = s.assistant.memory.total_token
+    early_usage(fake, *texts, on_end=cancel.set)
+    r = send(s, "x", cancel=cancel)
+    assert r.ok is ok and (r.interrupted or r.error_kind == "cancelled")
+    check(r, {"answer": 1.01 if texts else 1.0})  # çıktı: 40 karakter = 10 token
+    assert r.metrics.estimated and r.metrics.session_cost == r.cost
+    assert len(r.warnings) == 1 and "maliyet tahminidir" in r.warnings[0]
+    assert s.assistant.memory.total_token == before  # özetleme eşiği tahminle ilerlemez
+
+
+def test_dropped_connection_keeps_reported_input(priced, fake):
+    s = priced()
+    early_usage(fake, "x" * 40, error=ProviderTimeout("koptu"))
+    r = send(s, "x")
+    assert r.interrupted and r.metrics.estimated and r.usage.generation_tokens == 10
+    check(r, {"answer": 1.0})
+
+
+def test_final_usage_replaces_early_one(priced, fake):
+    s = priced()
+    early_usage(fake, "x" * 40)
+    r = send(s, "x", cancel=threading.Event())
+    check(r, {"answer": 1.0})
+    assert (r.usage.prompt_tokens, r.usage.generation_tokens) == (1000, 7) and not r.metrics.estimated and r.warnings == []
+
+
+def test_cancelled_summary_keeps_reported_input(priced, fake):
+    s = priced(reply("a"), reply("b"), reply("c"), config={"memory": {"summarize_at": 999}})
+    send_all(s, ["x", "x"])
+    cancel = threading.Event()
+
+    def on_event(event):
+        if isinstance(event, Status) and event.state == "summarizing":
+            early_usage(fake, "yarım", on_end=cancel.set)
+    r = send(s, "x", cancel=cancel, on_event=on_event)
+    assert r.ok and r.text == "c" and len(r.warnings) == 1 and "maliyet tahminidir" in r.warnings[0]
+    check(r, {"answer": 1.0, "summary": 1.0})
 
 
 def test_summary_uses_session_model_price(priced):

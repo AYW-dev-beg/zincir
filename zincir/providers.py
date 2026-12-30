@@ -283,11 +283,12 @@ class Usage:
     prompt_sec: float = 0.0
     eval_sec: float = 0.0
     raw: Any = field(default=None, repr=False)  # sağlayıcının ham son parçası (yalnızca log için)
+    partial: bool = False  # akış sürerken bildirilen girdi sayısı; akış biterse kesin Usage bunun yerine geçer
 
 
 @dataclass
 class StreamEvent:
-    """Akıştaki tek bir parça. usage yalnızca akışın son parçasında dolu gelir."""
+    """Akıştaki tek bir parça. usage son parçada gelir; sağlayıcı girdiyi baştan bildirirse önce partial olarak da gelir."""
     content: str = ""
     thinking: str = ""
     usage: Optional[Usage] = None
@@ -1011,6 +1012,8 @@ class AnthropicProvider(Provider):
                                     + (getattr(usage, "cache_read_input_tokens", 0) or 0)
                                     + (getattr(usage, "cache_creation_input_tokens", 0) or 0)
                                 )
+                                # akış yarıda kalırsa girdi yine maliyete katılsın
+                                yield StreamEvent(usage=Usage(prompt_tokens=input_tokens, partial=True))
                         elif etype == "message_delta":
                             usage = getattr(event, "usage", None)
                             if usage is not None and getattr(usage, "output_tokens", None) is not None:

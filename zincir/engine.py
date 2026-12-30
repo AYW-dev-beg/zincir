@@ -58,7 +58,7 @@ from .metrics import (
     Metrics, MetricsTracker, ModelCall, add_attempt, cost_parts, format_cost, total_usage, unpriced_note,
 )
 from .recording import EventingMemory, Recorder, list_sessions
-from .streaming import StreamCancelled, consume_stream, read_quietly
+from .streaming import StreamCancelled, consume_stream, estimate_output, read_quietly
 from .tool_runner import ToolRun, ToolRunner, expand_tools, history_note, to_tools
 from .rag import (
     RagThresholds,
@@ -552,8 +552,8 @@ class BaseEngine:
         if run_code and not ctx.cancelled():  # durdurulan ya da yapılandırılmış (JSON) cevapta kod çalıştırılmaz
             self.code.run(ctx, full_response, max_retries=int(self.cfg.code.max_fix_attempts))
         if hasattr(self.memory, "total_token"):
-            # Toplam değil, son çağrının bağlamı. Akış yarıda kesilince kullanım gelmez: sayaç olduğu gibi kalır.
-            usages = [c.usage for c in ctx.calls if c.usage is not None and c.phase != "code_fix"]
+            # Toplam değil, son çağrının bağlamı. Akış yarıda kesilince kesin kullanım gelmez: sayaç olduğu gibi kalır.
+            usages = [c.usage for c in ctx.calls if c.usage is not None and not c.usage.partial and c.phase != "code_fix"]
             if usages:
                 self.memory.total_token = usages[-1].prompt_tokens + usages[-1].generation_tokens
 
@@ -602,7 +602,10 @@ class BaseEngine:
                     # Cevap tamam, geçmiş olduğu gibi kalır: özetin yarım kaldığı bildirilmez, yalnızca olası ücret.
                     price = resolve_price(self.cfg.provider.prices, self.provider_name, self.model_name)
                     if stop.requested and price != Price(0.0, 0.0):
-                        self._emit("warn", t("stream.cancelled_cost"))
+                        self._emit("warn", t("stream.cancelled_cost" if usage is None else "stream.cancelled_cost_estimated"))
+                    if usage is not None:
+                        self._add_call(ctx, "summary", estimate_output(usage, sum(map(len, pieces))),
+                                       self.provider_name, self.model_name)
                     return ""
                 if usage is not None:
                     tracing.set_attributes(current, {"gen_ai.usage.input_tokens": usage.prompt_tokens,
