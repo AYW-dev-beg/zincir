@@ -395,8 +395,10 @@ class BaseEngine:
 
     def _stream(self, stream_response, ctx: CallContext, phase: str = "answer", messages=None, parts=None):
         ctx.status("fixing" if phase in ("code_fix", "repair") else "waiting")  # akış tembeldir: istek şimdi gider
+        price = resolve_price(self.cfg.provider.prices, ctx.provider_name, ctx.model)
         text, usage, cut = consume_stream(stream_response, ctx, phase, messages, emit=self._emit,
-                                          mark_interrupted=self.cfg.mark_interrupted, parts=parts)
+                                          mark_interrupted=self.cfg.mark_interrupted, parts=parts,
+                                          paid=price != Price(0.0, 0.0))
         self._add_call(ctx, phase, usage, ctx.provider_name, ctx.model)
         return text, cut
 

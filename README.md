@@ -504,7 +504,8 @@ Miras gerekmez; metotların uyması yeterlidir. Arayüzler tek dosyada: `zincir/
   `gen={"max_output_tokens": ...}`.
 - **Zaman aşımı** `provider={"timeout": 300}` ile değişir (saniye, yeni veri gelmeden en fazla bekleme). Varsayılan bulutta
   120'dir; Ollama'da sınır yoktur, çünkü modelin belleğe yüklenmesi uzun sürebilir.
-- **İptal beklemez**, ama sağlayıcı isteği ilk parça gelene kadar arka planda sürebilir.
+- **İptal beklemez:** sağlayıcı bağlantısı ilk parça gelmeden de hemen kapatılır. İstek gittiyse sağlayıcı yine de ücret
+  yazabilir; tutar bilinmediği için `r.cost`'a girmez, ücretli modelde `r.warnings`'e uyarı yazılır.
 - **`/clear`, `/model` gibi komutlar kodda kapalıdır**; istenirse `send(..., allow_commands=True)`.
 - **Ollama modeli son cevaptan sonra 5 dakika bellekte kalır**, model değişince hemen boşaltılır. Her cevaptan sonra
   boşaltmak için: `ollama={"keep_alive": 0}`.

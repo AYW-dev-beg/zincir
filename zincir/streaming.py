@@ -11,7 +11,7 @@ import threading
 from typing import Any, Callable, Iterator
 
 from . import tracing
-from .context import CallContext
+from .context import CURRENT_ABORT, CallContext, RequestAbort
 from .events import StreamEnd, TextDelta, ThinkingDelta
 from .i18n import t
 from .messages import Message
@@ -25,15 +25,18 @@ _END = object()
 class _CancellableStream:
     """Akışı ayrı bir thread'de okur; böylece sağlayıcı ilk parçayı hazırlarken (model yükleme, uzun istem) iptal beklemez.
 
-    Parçalar istendikçe tek tek okunur, önden okuma yoktur. Python'da süren bir ağ okuması dışarıdan kesilemez: iptalde
-    çağıran hemen döner, thread süren okuma bitince (ilk parça ya da zaman aşımı) bağlantıyı kapatır.
+    Parçalar istendikçe tek tek okunur, önden okuma yoktur. İptalde süren isteğin bağlantısı hemen kapatılır (RequestAbort).
+    Bağlantı kancası olmayan (register_provider ile eklenen) sağlayıcıda akış, süren okuma bitince kapanır.
     """
 
     def __init__(self, events: Iterator[Any], cancelled: Callable[[], bool]):
         self._events, self._cancelled = events, cancelled
         self._requests: queue.SimpleQueue = queue.SimpleQueue()  # True: sıradaki parça, False: kapat
         self._results: queue.SimpleQueue = queue.SimpleQueue()  # (parça | _END, hata)
+        self._waiting = False
+        self._abort = RequestAbort()
         context = contextvars.copy_context()  # dil ve izleme bağlamı
+        context.run(CURRENT_ABORT.set, self._abort)
         threading.Thread(target=context.run, args=(self._work,), name="zincir-stream", daemon=True).start()
 
     def _work(self) -> None:
@@ -47,6 +50,7 @@ class _CancellableStream:
     def next(self) -> Any:
         """Sıradaki parça, akış bittiyse _END, beklerken iptal edildiyse _CANCELLED."""
         self._requests.put(True)
+        self._waiting = True
         while True:
             try:
                 event, error = self._results.get(timeout=_POLL_SEC)
@@ -54,11 +58,14 @@ class _CancellableStream:
                 if self._cancelled():
                     return _CANCELLED
                 continue
+            self._waiting = False
             if error is not None:
                 raise error
             return event
 
     def close(self) -> None:
+        if self._waiting:
+            self._abort.abort()
         self._requests.put(False)
 
 
@@ -73,8 +80,9 @@ def _close(events: Any) -> None:
 
 
 def consume_stream(stream_response, ctx: CallContext, phase: str = "answer", messages=None, *,
-                   emit: Callable[[str, str], None], mark_interrupted: bool = False, parts: list | None = None):
+                   emit: Callable[[str, str], None], mark_interrupted: bool = False, parts: list | None = None, paid: bool = False):
     """Akışı tüketir: (metin, usage, kesildi_mi) + OpenTelemetry "chat {model}" span'i (GenAI semantik kuralları).
+    paid: model ücretsiz değil; istek gittikten sonra iptal edilirse tutarın bilinmediği uyarısı verilir.
     parts: verilirse, model araç çağırdığında asistan mesajının tam parçaları buna eklenir."""
     attributes = {
         "gen_ai.operation.name": "chat",
@@ -85,7 +93,7 @@ def consume_stream(stream_response, ctx: CallContext, phase: str = "answer", mes
     if messages is not None and tracing.capture_content():
         attributes["gen_ai.input.messages"] = tracing.messages_attribute(messages)
     with tracing.span(f"chat {ctx.model}", attributes, kind="client") as current:
-        text, usage, cut = _consume(stream_response, ctx, phase, emit, mark_interrupted, parts)
+        text, usage, cut = _consume(stream_response, ctx, phase, emit, mark_interrupted, parts, paid)
         details: dict = {"zincir.interrupted": cut}
         if usage is not None:
             details["gen_ai.usage.input_tokens"] = usage.prompt_tokens
@@ -97,7 +105,7 @@ def consume_stream(stream_response, ctx: CallContext, phase: str = "answer", mes
 
 
 def _consume(stream_response, ctx: CallContext, phase: str, emit: Callable[[str, str], None],
-             mark_interrupted: bool, parts: list | None = None):
+             mark_interrupted: bool, parts: list | None = None, paid: bool = False):
     """Akışı tüketir: (metin, usage, kesildi_mi). Ekrana bir şey basmaz; parçaları olay olarak ctx'e iletir.
 
     on_content/on_thinking yalnızca "answer" ve "recovery" akışlarında çağrılır (kod düzeltmesi hariç).
@@ -107,7 +115,7 @@ def _consume(stream_response, ctx: CallContext, phase: str, emit: Callable[[str,
     had_thinking = False
     usage = None  # providers.Usage (akışın son parçasından)
     interrupted: Exception | None = None
-    cancelled = truncated = False
+    cancelled = truncated = requested = False
     forward = phase in ("answer", "recovery")
     events = iter(stream_response)
     reader = _CancellableStream(events, ctx.cancelled) if ctx.cancel is not None else None
@@ -116,6 +124,7 @@ def _consume(stream_response, ctx: CallContext, phase: str, emit: Callable[[str,
             if ctx.cancelled():
                 cancelled = True
                 break
+            requested = True
             try:
                 event = next(events, _END) if reader is None else reader.next()
             except Exception as err:
@@ -159,6 +168,8 @@ def _consume(stream_response, ctx: CallContext, phase: str, emit: Callable[[str,
 
     if had_thinking and not full_response.strip() and not cancelled and not parts:
         emit("warn", t("stream.thinking_without_answer"))
+    if cancelled and requested and usage is None and paid:
+        emit("warn", t("stream.cancelled_cost"))
     if truncated:
         emit("warn", t("stream.truncated", phase=phase))
     if interrupted is not None:

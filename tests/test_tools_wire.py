@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import json
 import itertools
+import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
@@ -210,16 +212,14 @@ def test_ollama_first_token_is_measured(monkeypatch):
             now[0] = at
             yield chunk
 
-    monkeypatch.setattr(providers, "_ollama", lambda: SimpleNamespace(chat=chat))
+    monkeypatch.setattr(providers, "_ollama", lambda: SimpleNamespace(Client=lambda **kw: SimpleNamespace(chat=chat)))
     events = providers.OllamaProvider().stream("m", [{"role": "user", "content": "?"}])
     usage = [e.usage for e in events if e.usage][-1]
     assert usage.load_sec == 0.05 and usage.prompt_sec == pytest.approx(0.2)
 
 
-def test_ollama(server, monkeypatch):
-    ollama = pytest.importorskip("ollama")
-    client = ollama.Client(host=server.url)
-    monkeypatch.setattr(providers, "_ollama", lambda: client)
+def test_ollama(server):
+    pytest.importorskip("ollama")
 
     def lines(*messages):
         rows = [{"model": "m", "created_at": "2026-01-01T00:00:00Z", "message": {"role": "assistant", **m}, "done": False}
@@ -230,7 +230,7 @@ def test_ollama(server, monkeypatch):
     server.replies = [lines({"content": "", "thinking": "bakayım"},
                             {"content": "", "tool_calls": [{"function": {"name": "hava", "arguments": {"sehir": "Ankara"}}}]}),
                       lines({"content": "Al."})]
-    check(new_session("ollama", "qwen3", think=True).send("?", tools=[hava], use_rag=False))
+    check(new_session("ollama", "qwen3", think=True, base_url=server.url).send("?", tools=[hava], use_rag=False))
     second = server.requests[1][1]
     assert second["messages"][-1] == {"role": "tool", "tool_name": "hava", "content": "Ankara: yağmurlu"}
     assert second["messages"][-2]["thinking"] == "bakayım"
@@ -301,11 +301,77 @@ def test_timeout_setting_reaches_sdk():
 
 def test_ollama_timeout_is_reported():
     pytest.importorskip("ollama")
-    import socket
-
     from zincir.settings import make_config
 
     with socket.create_server(("127.0.0.1", 0)) as silent:  # bağlantıyı kabul eder, cevap vermez
         url = f"http://127.0.0.1:{silent.getsockname()[1]}"
         r = new_session("ollama", "m", base_url=url, config=make_config(provider={"timeout": 0.3})).send("?", use_rag=False)
     assert r.error_kind == "timeout" and r.retryable
+
+
+# ── iptal: ilk parça gelmeden bağlantı kapanır, istek yinelenmez ──
+@pytest.fixture
+def silent():
+    """İsteği alır, cevap vermez. requests: gelen istek sayısı; closed: istemci bağlantıyı kapattı."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    state = SimpleNamespace(url=f"http://127.0.0.1:{listener.getsockname()[1]}", requests=[],
+                            received=threading.Event(), closed=threading.Event())
+
+    def handle(connection):
+        with connection:
+            while True:
+                try:
+                    data = connection.recv(65536)
+                except OSError:
+                    data = b""
+                if not data:
+                    return state.closed.set()
+                if data.startswith(b"POST"):
+                    state.requests.append(data)
+                    state.received.set()
+
+    def accept():
+        while True:
+            try:
+                connection, _ = listener.accept()
+            except OSError:
+                return
+            threading.Thread(target=handle, args=(connection,), daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    yield state
+    listener.close()
+
+
+@pytest.mark.parametrize("name, package, model, paid", [
+    ("openai", "openai", "gpt-5-mini", True), ("anthropic", "anthropic", "claude-haiku-5-5", True),
+    ("gemini", "google.genai", "gemini-2.5-flash", True), ("ollama", "ollama", "m", False),
+])
+def test_cancel_closes_connection_before_first_token(silent, name, package, model, paid):
+    pytest.importorskip(package)
+    s = new_session(name, model, api_key="x", base_url=silent.url)
+    cancel = threading.Event()
+    threading.Thread(target=lambda: (silent.received.wait(10), cancel.set()), daemon=True).start()
+    r = s.send("?", cancel=cancel, use_rag=False)
+    assert r.error_kind == "cancelled", (r.error_kind, r.error)
+    assert silent.closed.wait(5)
+    assert any("ücret yazmış olabilir" in w for w in r.warnings) is paid
+    time.sleep(1.5)  # SDK'ların yeniden deneme beklemesinden uzun
+    assert len(silent.requests) == 1
+
+
+def test_client_still_works_after_abort(silent, server):
+    """İptal yalnızca o isteği keser; aynı istemci sonraki turda çalışır, bağlantı da yeniden kullanılır."""
+    pytest.importorskip("openai")
+    s = new_session("openai", "gpt-5-mini", api_key="x", base_url=silent.url)
+    provider = s.assistant.provider
+    cancel = threading.Event()
+    threading.Thread(target=lambda: (silent.received.wait(10), cancel.set()), daemon=True).start()
+    assert s.send("?", cancel=cancel, use_rag=False).error_kind == "cancelled"
+    provider._sdk.base_url = server.url
+    done = {"id": "1", "object": "chat.completion.chunk", "created": 1, "model": "m",
+            "choices": [{"index": 0, "delta": {"content": "Al."}, "finish_reason": "stop"}]}
+    server.replies = [sse(done), sse(done)]
+    for _ in range(2):
+        r = s.send("?", cancel=threading.Event(), use_rag=False)
+        assert r.ok and r.text == "Al." and r.warnings == [], (r.error, r.warnings)

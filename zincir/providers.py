@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 
 from . import ollama_server
+from .context import CURRENT_ABORT
 from .i18n import t
 from .prompts import get_prompt
 from .settings import FIELD_ALIASES, Config, GenerationOptions, ThinkingOptions
@@ -110,6 +111,38 @@ class ProviderSettings:
     auto_start: bool = False  # yalnızca Ollama: yerel sunucu kapalıysa başlat
 
 
+
+
+def _guard_connection(event: str, info: Dict[str, Any]) -> None:
+    """httpcore izleme kancası: açılan bağlantının okuma ve yazmalarını süren isteğin RequestAbort'una bağlar. Bağlantı
+    havuzda yeniden kullanılınca da geçerlidir: hangi isteğin okuduğuna her okumada bakılır."""
+    if not event.endswith(("connect_tcp.complete", "start_tls.complete")):
+        return
+    stream = info["return_value"]
+    sock = stream.get_extra_info("socket")
+
+    def guarded(method: Callable[..., Any]) -> Callable[..., Any]:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            abort = CURRENT_ABORT.get()
+            if abort is None:
+                return method(*args, **kwargs)
+            with abort.using(sock):
+                return method(*args, **kwargs)
+        return call
+
+    stream.read, stream.write = guarded(stream.read), guarded(stream.write)
+
+
+def _on_request(request: Any) -> None:
+    abort = CURRENT_ABORT.get()
+    if abort is not None:
+        abort.check()  # iptalden sonra SDK'nın yeniden denemesi yeni (ücretli) istek göndermesin
+    request.extensions = {**request.extensions, "trace": _guard_connection}
+
+
+def _http_hooks() -> Dict[str, Any]:
+    """SDK'ların httpx istemcisine verilen ayar: iptal, süren isteğin bağlantısını hemen kapatabilsin."""
+    return {"event_hooks": {"request": [_on_request]}}
 
 
 def _flatten_parts(message: Message) -> list:
@@ -358,10 +391,8 @@ class OllamaProvider(Provider):
         self._sdk: Any = None
 
     def _client(self) -> Any:
-        if self.host is None and not self.timeout:
-            return _ollama()  # adres: OLLAMA_HOST ya da 127.0.0.1:11434; zaman aşımı yok
-        if self._sdk is None:
-            self._sdk = _ollama().Client(host=self.host, timeout=self.timeout or None)
+        if self._sdk is None:  # host None: OLLAMA_HOST ya da 127.0.0.1:11434
+            self._sdk = _ollama().Client(host=self.host, timeout=self.timeout or None, **_http_hooks())
         return self._sdk
 
     def _open_stream(self, kwargs: Dict[str, Any]) -> Iterator[Any]:
@@ -584,6 +615,7 @@ class OpenAICompatibleProvider(Provider):
             api_key=self.api_key or "EMPTY",
             base_url=self.base_url,
             timeout=settings.timeout or DEFAULT_TIMEOUT,
+            http_client=openai.DefaultHttpxClient(**_http_hooks()),
         )
 
     # ── istek ──
@@ -843,7 +875,8 @@ class AnthropicProvider(Provider):
         except ImportError as exc:
             raise ProviderPackageMissing(t("provider.package_missing", package="anthropic", extra="anthropic")) from exc
         self._anthropic = anthropic
-        kwargs: Dict[str, Any] = {"api_key": settings.api_key, "timeout": settings.timeout or DEFAULT_TIMEOUT}
+        kwargs: Dict[str, Any] = {"api_key": settings.api_key, "timeout": settings.timeout or DEFAULT_TIMEOUT,
+                                  "http_client": anthropic.DefaultHttpxClient(**_http_hooks())}
         if settings.base_url:
             kwargs["base_url"] = settings.base_url
         self._sdk = anthropic.Anthropic(**kwargs)
@@ -1071,6 +1104,8 @@ class GeminiProvider(Provider):
         http: Dict[str, Any] = {"timeout": int((settings.timeout or DEFAULT_TIMEOUT) * 1000)}  # milisaniye
         if settings.base_url:
             http["base_url"] = settings.base_url
+        if "client_args" in types.HttpOptions.model_fields:  # eski SDK'da yok: iptal ilk parçayı bekler
+            http["client_args"] = _http_hooks()
         self._sdk = genai.Client(api_key=settings.api_key, http_options=types.HttpOptions(**http))
 
     def build_request(self, model, messages, options=None, think=None):

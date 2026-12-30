@@ -1242,6 +1242,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         'en': 'This store was saved with numpy; loading it requires numpy (pip install zincir[rag])',
         'tr': 'Bu depo numpy ile kaydedilmiş; yüklemek için numpy gerekli (pip install zincir[rag])',
     },
+    'stream.cancelled_cost': {
+        'en': 'Cancelled after the request was sent: the provider may still charge for it. The amount is unknown and not in the cost.',
+        'tr': 'İstek gönderildikten sonra iptal edildi: sağlayıcı ücret yazmış olabilir. Tutar bilinmiyor, maliyete katılmadı.',
+    },
     'stream.interrupted': {
         'en': 'Stream interrupted ({kind}: {error}); the received part was kept.',
         'tr': 'Akış yarıda kesildi ({kind}: {error}); alınan kısım korundu.',

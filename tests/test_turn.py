@@ -318,7 +318,7 @@ def test_single_string_is_one_item(make_session, fake):
 
 
 def test_cancel_does_not_wait_for_first_token(make_session, fake):
-    """İlk parça gecikirken (model yükleme) iptal hemen etkili olur; bağlantı arka planda kapatılır."""
+    """İlk parça gecikirken (model yükleme) iptal hemen etkili olur; kancasız sağlayıcının akışı arka planda kapanır."""
 
     release, waiting, closed, cancel = (threading.Event() for _ in range(4))
 
@@ -350,3 +350,10 @@ def test_truncated_output_warns(make_session):
     r = send(s, "x", use_rag=False)
     assert r.ok and r.text == "yarım kal" and any("token sınırında" in w for w in r.warnings)
     assert send(s, "x", use_rag=False).warnings == []
+
+
+def test_cancel_before_request_has_no_cost_warning(make_session, fake):
+    cancel = threading.Event()
+    cancel.set()
+    r = make_session().send("x", cancel=cancel, use_rag=False)
+    assert r.error_kind == "cancelled" and r.warnings == [] and fake.calls == []
