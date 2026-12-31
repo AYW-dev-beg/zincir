@@ -77,7 +77,27 @@ if r.ok:
 ```
 
 `schema` also takes a pydantic model, a JSON schema dict or a type such as `list[str]`. Invalid output is sent back to the
-model for repair (`schema_retries=2`). It checks the shape, not whether the values are true.
+model for repair (`schema_retries=2`). It checks the shape, not whether the values are true. With a JSON schema dict,
+`r.data` is a plain dict.
+
+"Do not calculate" is for the model only. A document may not state the number you need, so also ask for the values it can be
+computed from (each line, the tax rate, whether tax is included) and compute it in Python. Use `Literal` for fixed choices
+and `None` for values that may be missing:
+
+```python
+from typing import Literal
+
+@dataclass
+class Receipt:
+    """Copy the values exactly as written. Use null for anything the text does not state."""
+    category: Literal["travel", "food", "other"]
+    lines: list[float]
+    stated_total: float | None = None
+
+r = s.send("Read this receipt: ...", schema=Receipt, use_rag=False)
+if r.ok:
+    total = r.data.stated_total if r.data.stated_total is not None else sum(r.data.lines)
+```
 
 ## Several steps
 
@@ -102,7 +122,8 @@ for review, r in zip(reviews, results):
     print(review, r.text if r.ok else r.error)
 ```
 
-`batch` shares no history between items and keeps the order. `schema=`, `system_prompt=` and `local_only=` work here too.
+`batch` shares no history between items and keeps the order. `schema=`, `system_prompt=` and `local_only=` work here too;
+for text from outside, add `use_rag=False, trusted=False`.
 
 ## Reading files
 
@@ -179,10 +200,17 @@ s.send("Turn them into a plan.")
 ```python
 from zincir.events import TextDelta
 
-for event in s.send_stream("Tell me a story."):
+stream = s.send_stream("Tell me a story.")
+for event in stream:
     if isinstance(event, TextDelta):
         print(event.text, end="", flush=True)
+
+r = stream.result                     # the same result object as send; None until the loop ends
+if r.ok and not r.interrupted and not r.warnings:
+    story = r.text                    # complete: safe to save
 ```
+
+Errors do not raise here either. If the connection drops halfway, `r.ok` is still True and `r.interrupted` is True.
 
 Async versions: `asend`, `asend_all`, `astream`, `abatch` (import from `zincir`).
 
@@ -200,9 +228,15 @@ s = new_session("openai", "gpt-5-mini", config=cfg)
 ```python
 from zincir.testing import FakeProvider, use_fake_provider
 
-with use_fake_provider(FakeProvider(["fixed answer"])):
-    assert new_session("fake", "m").send("hi").text == "fixed answer"
+def answer(question):
+    r = new_session("ollama", "qwen3:8b").send(question)
+    return r.text if r.ok else None
+
+with use_fake_provider(FakeProvider(["fixed answer"]), name="ollama"):   # the provider name your code uses
+    assert answer("hi") == "fixed answer"
 ```
+
+Without `name=`, only `new_session("fake", ...)` is faked and `"ollama"` still calls the real model.
 
 ## Common mistakes
 
