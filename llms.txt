@@ -17,7 +17,7 @@ or in the README. If something is missing here, say so instead of inventing an A
 
 ## Install
 
-    pip install "zincir[ollama]"      # or [openai], [anthropic], [gemini]; [docs] reads PDF and Word; [all]
+    pip install "zincir[all]"         # or only what you need: [ollama], [openai], [anthropic], [gemini]; [docs] reads PDF and Word
 
 API keys come from environment variables: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`. Never write a key into
 the code. A `.env` file is read only by the `zincir` command, not by `main.py`.
@@ -237,6 +237,19 @@ with use_fake_provider(FakeProvider(["fixed answer"]), name="ollama"):   # the p
 ```
 
 Without `name=`, only `new_session("fake", ...)` is faked and `"ollama"` still calls the real model.
+
+With `batch`, a reply list is handed out in arrival order, so replies can land on the wrong item. Pass a function instead:
+
+```python
+from zincir import batch
+
+def reply(call):                      # choose the reply by the prompt, not by order
+    return "positive" if "happy" in call.messages[-1].text else "negative"
+
+with use_fake_provider(FakeProvider(reply), name="ollama"):
+    results = batch(["Arrived late.", "Very happy."], "ollama", "qwen3:8b")
+assert [r.text for r in results] == ["negative", "positive"]
+```
 
 ## Common mistakes
 

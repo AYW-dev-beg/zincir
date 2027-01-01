@@ -8,7 +8,7 @@ providers, retries, tools and cost.
 The script in this recording: [check_invoices.py](https://github.com/AYW-dev-beg/zincir/blob/main/examples/check_invoices.py)
 
 ```bash
-pip install "zincir[ollama]"      # or [openai], [anthropic], [gemini], [all]
+pip install "zincir[all]"         # or only one: [ollama], [openai], [anthropic], [gemini]
 ```
 
 ```python
