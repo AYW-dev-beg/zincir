@@ -7,12 +7,14 @@ Tablo biçimi:
     {"openai": {"gpt-4o-mini": {"input": 0.15, "output": 0.60}},
      "anthropic": {"claude-sonnet-4": (3.0, 15.0)},     # tarihli sürümler (…-20250514) bu anahtarla eşleşir
      "ollama": {"*": {"input": 0, "output": 0}}}        # "*" = sağlayıcının tüm modelleri
+Uzun istemde fiyatı değişen model: (girdi, çıktı, eşik, girdi_uzun, çıktı_uzun). İstemi eşikten uzun olan çağrının tamamı
+uzun fiyattan sayılır; her model çağrısı ayrı değerlendirilir.
 
 Eşleşme sırası: tam model adı > tarih/latest ekli sürüm > "*". Önek eşleşmesi bilerek yoktur
 ("gpt-4o" anahtarı "gpt-4o-mini" fiyatı olarak kullanılmaz). İki kaynakta da yoksa fiyat bilinmiyor demektir (None).
 
-Gömülü fiyatlar TAHMİNİDİR: liste tarihi builtin_prices_date(); önbellek indirimi, uzun bağlam ve toplu işlem
-tarifeleri hesaba katılmaz. Kesin tutar için sağlayıcının faturasına bakın.
+Gömülü fiyatlar TAHMİNİDİR: liste tarihi builtin_prices_date(); önbellek indirimi ve toplu işlem tarifeleri
+hesaba katılmaz. Kesin tutar için sağlayıcının faturasına bakın.
 """
 from __future__ import annotations
 
@@ -32,20 +34,28 @@ _DATED_SUFFIX = r"[-@]?(?:\d{8}|\d{4}-\d{2}-\d{2}|latest)"
 class Price:
     input_per_m: float
     output_per_m: float
+    long_above: Optional[int] = None  # istem bundan uzunsa aşağıdaki fiyatlar geçerli; None -> tek fiyat
+    long_input_per_m: float = 0.0
+    long_output_per_m: float = 0.0
 
     def cost(self, prompt_tokens: int, generation_tokens: int) -> float:
-        return prompt_tokens / 1_000_000 * self.input_per_m + generation_tokens / 1_000_000 * self.output_per_m
+        per_m = (self.input_per_m, self.output_per_m)
+        if self.long_above is not None and prompt_tokens > self.long_above:
+            per_m = (self.long_input_per_m, self.long_output_per_m)
+        return prompt_tokens / 1_000_000 * per_m[0] + generation_tokens / 1_000_000 * per_m[1]
 
 
 def parse_price(entry: Any) -> Optional[Price]:
+    long: tuple = ()
     if isinstance(entry, dict):
         raw_in, raw_out = entry.get("input"), entry.get("output")
-    elif isinstance(entry, (list, tuple)) and len(entry) == 2:
-        raw_in, raw_out = entry
+    elif isinstance(entry, (list, tuple)) and len(entry) in (2, 5):
+        raw_in, raw_out, *long = entry
     else:
         return None
     try:
-        return Price(float(raw_in), float(raw_out))
+        tier = (int(long[0]), float(long[1]), float(long[2])) if long else ()
+        return Price(float(raw_in), float(raw_out), *tier)
     except (TypeError, ValueError):
         return None
 

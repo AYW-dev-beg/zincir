@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime
 import json
 import pathlib
+import re
 import sys
 import urllib.request
 
@@ -21,6 +22,15 @@ PROVIDERS = {
     "mistral": "mistral", "together": "together_ai", "openrouter": "openrouter",
 }
 MODES = ("chat", "responses")
+
+
+def long_prompt(entry: dict) -> list:
+    """[eşik, girdi, çıktı]: uzun istem fiyatı; yoksa []. Birden çok eşik varsa en düşüğü alınır."""
+    limits = sorted(int(m[1]) for key in entry if (m := re.fullmatch(r"input_cost_per_token_above_(\d+)k_tokens", key)))
+    if not limits:
+        return []
+    costs = [entry.get(f"{side}_cost_per_token_above_{limits[0]}k_tokens") for side in ("input", "output")]
+    return [] if None in costs else [limits[0] * 1000, *(round(c * 1e6, 6) for c in costs)]
 
 
 def convert(raw: dict) -> dict:
@@ -36,7 +46,7 @@ def convert(raw: dict) -> dict:
             cost_in, cost_out = entry.get("input_cost_per_token"), entry.get("output_cost_per_token")
             if cost_in is None or cost_out is None or not (cost_in or cost_out):
                 continue  # fiyatı bilinmeyen ya da 0/0 yazılmış model: "ücretsiz" sanılmasın
-            models[key.removeprefix(prefix).lower()] = [round(cost_in * 1e6, 6), round(cost_out * 1e6, 6)]
+            models[key.removeprefix(prefix).lower()] = [round(cost_in * 1e6, 6), round(cost_out * 1e6, 6), *long_prompt(entry)]
         out[name] = dict(sorted(models.items()))
     return out
 
@@ -55,7 +65,7 @@ def main() -> None:
         "updated": datetime.date.today().isoformat(),
         "source": SOURCE,
         "license": "MIT, Copyright (c) Berri AI (LiteLLM)",
-        "unit": "USD / 1M token [input, output]",
+        "unit": "USD / 1M token [input, output] or [input, output, threshold, input above, output above]",
     }
     lines = [f"  {json.dumps(k)}: {json.dumps(v)}," for k, v in head.items()] + ['  "prices": {']
     for i, (name, models) in enumerate(prices.items()):

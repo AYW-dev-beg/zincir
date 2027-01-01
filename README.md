@@ -504,7 +504,7 @@ Miras gerekmez; metotların uyması yeterlidir. Arayüzler tek dosyada: `zincir/
   (32768) varsayılır. Modeliniz daha genişse `memory={"context_window": ...}` verin.
   `memory={"summarize_at": 0}` özetlemeyi kapatır; geçmiş kısaltılmadığı için uzun sohbet pencereye sığmayabilir.
 - **Maliyet tahmindir.** Fiyatlar pakete gömülü `prices.json`'dan gelir; `python tools/update_prices.py` ile yenilenir,
-  kendi fiyatınız önceliklidir. Tutar özetleme, düzeltme ve yeniden denemeleri de kapsar; zaman aşımına uğrayan ya da
+  kendi fiyatınız önceliklidir. Uzun istemde artan fiyatlar hesaba katılır, önbellek indirimi katılmaz. Tutar özetleme, düzeltme ve yeniden denemeleri de kapsar; zaman aşımına uğrayan ya da
   yarıda kesilen çağrılar sayılamaz (sağlayıcı token bildirmez; kesilmede `r.metrics.estimated` True olur).
 - **Token sınırında kesilen cevap başarılı sayılır** (`r.ok` True), ama `r.warnings`'e uyarı yazılır. Sınır:
   `gen={"max_output_tokens": ...}`.

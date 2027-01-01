@@ -114,6 +114,19 @@ def test_builtin_prices_and_user_override():
     assert len(builtin_prices_date()) == 10
 
 
+def test_long_prompt_price():
+    from zincir.pricing import resolve_price
+
+    haiku = resolve_price({}, "anthropic", "claude-haiku-4-5")
+    assert haiku.long_above is None  # tek fiyatlı model
+    haiku = resolve_price({}, "anthropic", "claude-haiku-5-5")
+    assert haiku == Price(0.1, 0.5, 100_000, 0.5, 2.5)
+    assert haiku.cost(100_000, 1000) == pytest.approx(0.0105)   # eşikte: normal fiyat
+    assert haiku.cost(100_001, 1000) == pytest.approx(0.0525005)  # üstünde: çağrının tamamı uzun fiyattan
+    own = {"openai": {"benim": (1, 2, 1000, 3, 4)}}
+    assert find_price(own, "openai", "benim").cost(2000, 1000) == pytest.approx(0.01)
+
+
 # ── ayarlar (Config) ──
 def test_config_sections_and_sources(monkeypatch):
     monkeypatch.setenv("ZINCIR_MODEL", "env-model")
