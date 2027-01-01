@@ -242,6 +242,7 @@ With `batch`, a reply list is handed out in arrival order, so replies can land o
 
 ```python
 from zincir import batch
+from zincir.testing import FakeProvider, use_fake_provider      # not in `zincir` itself
 
 def reply(call):                      # choose the reply by the prompt, not by order
     return "positive" if "happy" in call.messages[-1].text else "negative"
